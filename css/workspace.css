@@ -64,3 +64,5 @@ body.workspace-ready .nav-tabs .tab-btn.active{background:var(--workspace-select
 }
 @media(max-width:370px){body.workspace-ready .brand-mark{display:none}body.workspace-ready .brand-word-primary{font-size:16px}}
 @media(prefers-reduced-motion:reduce){body.workspace-ready *{scroll-behavior:auto!important;transition-duration:0ms!important}}
+
+.workspace-update{position:fixed;z-index:999;bottom:100px;right:14px;max-width:min(400px,calc(100vw - 28px));display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--card-bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}.workspace-update button{min-height:40px;border-radius:8px;background:var(--os-cta);color:var(--os-cta-text);font-weight:600;padding:8px 12px}

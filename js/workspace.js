@@ -16,7 +16,7 @@
  menu.addEventListener('click',()=>drawer(!body.classList.contains('workspace-open')));backdrop.addEventListener('click',()=>drawer(false));
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&body.classList.contains('workspace-open'))drawer(false);if(e.key==='Tab'&&body.classList.contains('workspace-open')){const items=Array.from(nav.querySelectorAll('button:not([disabled])'));const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}});
  mq.addEventListener('change',()=>drawer(false,false));
- nav.querySelector('.workspace-command').addEventListener('click',()=>{drawer(false,false);document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}))});
+ nav.querySelector('.workspace-command').addEventListener('click',()=>{drawer(false,false);document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}))});
  const dock=document.createElement('nav');dock.className='workspace-dock';dock.setAttribute('aria-label','Quick navigation');
  const keys=body.classList.contains('os-admin')?['dash-dashboard','dash-partners','dash-deals','dash-payouts','dash-settings']:['overview','pipeline','logDeal','payouts','profile'];
  const labels=body.classList.contains('os-admin')?['Home','Partners','Deals','Payouts','Settings']:['Home','Deals','Add','Wallet','Profile'];

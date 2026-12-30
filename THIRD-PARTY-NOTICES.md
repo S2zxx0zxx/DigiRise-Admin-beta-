@@ -14,3 +14,5 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## FinCoPilot workspace reference
 Inspected owner repository S2zxx0zxx/FinCo-pilot at c5c47acef562f07cf66d4273c0c01f843a10879b: app-layout, desktop sidebar, mobile dock, color registry and typography. The new native DigiRise implementation is independently authored; no AGPL source modules, assets or financial logic copied. Geist/Inter system fallbacks are used; no font binary introduced.
+
+Inter is loaded via Google Fonts in private workspace pages (SIL OFL 1.1); no binary copied. FinCo main.tsx imports Inter variable; the reference font stack also names Geist, which is not bundled by this patch.

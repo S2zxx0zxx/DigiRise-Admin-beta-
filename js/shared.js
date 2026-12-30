@@ -769,17 +769,27 @@ function createEditSession() {
 // =====================================================
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', function() {
-    navigator.serviceWorker.register('service-worker.js')
-      .then(function(reg) {
-        console.log('[DigiRise] Service worker registered:', reg.scope);
-      })
-      .catch(function(err) {
-        console.warn('[DigiRise] Service worker registration failed:', err);
-      });
+  window.addEventListener('load', async function() {
+    try {
+      const reg=await navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'});
+      let offered=false;
+      const offer=()=>{
+        if(offered||!reg.waiting||!navigator.serviceWorker.controller)return;
+        offered=true;
+        const banner=document.createElement('div');
+        banner.className='workspace-update';
+        banner.setAttribute('role','status');
+        const label=document.createElement('span');
+        label.textContent='A new DigiRise version is available. Save your work before updating.';
+        const action=document.createElement('button');action.type='button';action.textContent='Update & reload';
+        action.addEventListener('click',()=>{if(!reg.waiting)return;action.disabled=true;let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!done){done=true;location.reload()}},{once:true});reg.waiting.postMessage({type:'ACTIVATE_UPDATE'})});
+        banner.append(label,action);document.body.append(banner);
+      };
+      offer();
+      reg.addEventListener('updatefound',()=>{const worker=reg.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed')offer()})});
+    } catch(err) { console.warn('[DigiRise] Service worker registration failed:',err); }
   });
 }
-
 registerServiceWorker();
 
 var deferredInstallPrompt = null;
