@@ -18,7 +18,7 @@ jobs:
           node-version: '22'
       - run: node tests/contract.mjs
       - run: node --test tests/*.test.mjs
-      - run: node --check js/identity.mjs && node --check js/secure-workspace.mjs
+      - run: node --check js/identity.mjs && node --check js/secure-workspace.mjs && node --check js/identity-pwa.mjs
       - run: npm ci --ignore-scripts
       - run: npm audit --omit=dev --audit-level=high
       - run: node -e "Promise.all([import('./server/firebase-finance.mjs'),import('./server/firebase-identity.mjs'),import('./server/firebase-business.mjs'),import('./server/firebase-provisioning.mjs')])"

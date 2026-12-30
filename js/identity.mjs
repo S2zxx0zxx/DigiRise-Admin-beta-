@@ -1,5 +1,6 @@
 // Identity candidate is intentionally disabled until the server returns verified staging configuration.
 import {mountWorkspace} from './secure-workspace.mjs';
+import {startIdentityPwa} from './identity-pwa.mjs';
 const el=id=>document.getElementById(id);
 const form=el('identity-form'),status=el('status'),actions=el('actions');
 let auth, sdk, screen, mode='partner', resolver, secret, busy=false, resetCode;
@@ -118,6 +119,7 @@ async function init(){
   const [{initializeApp},mod]=await Promise.all([import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js')]);
   sdk=mod;auth=sdk.getAuth(initializeApp(config,'digirise-identity-v3'));
   await sdk.setPersistence(auth,sdk.inMemoryPersistence);
+  startIdentityPwa();
   const params=new URLSearchParams(location.search),action=params.get('mode'),code=params.get('oobCode');
   if(action&&code){history.replaceState(null,'',location.pathname);if(action==='resetPassword'){await sdk.verifyPasswordResetCode(auth,code);resetCode=code;render('reset-password');return}if(action==='verifyEmail'){await sdk.applyActionCode(auth,code);loginScreen();message('Email verified. Sign in to continue.');return}}
   loginScreen(params.get('role')==='founder'?'founder':'partner');

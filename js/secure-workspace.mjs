@@ -37,6 +37,11 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  const nav=new Map();
  for(const [key,title,icon] of items){const b=node('button','v3-nav');b.setAttribute('aria-label',title);b.append(node('span','v3-symbol',icon),node('span','v3-label',title));b.onclick=()=>navigate(key);sidebar.append(b);nav.set(key,b)}
  const collapse=node('button','v3-collapse','‹');collapse.setAttribute('aria-label','Toggle sidebar');collapse.onclick=()=>root.classList.toggle('v3-collapsed');sidebar.append(collapse);
+ const dock=node('nav','v3-dock');dock.setAttribute('aria-label','Quick navigation');const dockButtons=new Map();
+ for(const key of role==='founder'?['overview','applications','deals','payouts']:['overview','new','deals','wallet']){
+  const item=items.find(i=>i[0]===key),b=node('button','v3-dock-button');b.append(node('span','v3-symbol',item[2]),node('span','',item[1].replace('Founder Command Center','Home').replace('Partner Applications','Applications').replace('Deal Management','Deals').replace('Payout Control Center','Payouts')));b.onclick=()=>navigate(key);dock.append(b);dockButtons.set(key,b);
+ }
+ const more=node('button','v3-dock-button');more.append(node('span','v3-symbol','☰'),node('span','','More'));more.onclick=()=>root.classList.toggle('v3-open');dock.append(more);root.append(dock);
  const heading=(title,desc)=>{content.append(node('h1','',title));if(desc)content.append(node('p','',desc))};
  const card=(title)=>{const box=node('section','v3-card');if(title)box.append(node('h2','',title));content.append(box);return box};
  const message=x=>content.append(node('div','v3-status',x));
@@ -68,7 +73,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  }
  const showList=(view,title,data,heads,rows)=>{const b=card(title);const render=(box,page)=>table(box,heads,page.items.map(rows));render(b,data);nextPage(b,data,view,render)};
  async function navigate(key){
-  active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of nav)b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
+  active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
   const still=()=>version===seq&&!root.hidden;
   try{
    const title=current.textContent;
