@@ -80,7 +80,11 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
    if(key==='overview'||key==='reports'){
     const d=await api('business',{view:'overview'});if(!still())return;heading(title,'Current recorded activity. Deal stages do not represent collected revenue.');
     stat([['Total deals',d.dealCount],['Qualified',d.dealCounts.qualified],['Proposal',d.dealCounts.proposal],['Won deals',d.dealCounts.won]]);
-    if(d.finance)stat([['Available commission',money(d.finance.available)],['Reserved',money(d.finance.reserved)],['Settled',money(d.finance.debits)]]);
+    if(d.finance){
+     stat([['Available commission',money(d.finance.available)],['Reserved',money(d.finance.reserved)],['Settled',money(d.finance.debits)]]);
+     if(d.finance.reversed!==undefined)stat([['Reversed commission',money(d.finance.reversed)],['Paid-out recovery shortfall',money(d.finance.recoveryShortfall)],['Reservation shortfall',money(d.finance.reservationShortfall)]]);
+     if(d.finance.reviewRequired)message('Payment reversal review pending. New financial actions are paused.');
+    }
     const b=card('Pipeline');table(b,['Stage','Deals'],Object.entries(d.dealCounts).map(([k,v])=>[label(k),v]));
    }else if(key==='applications'){
     const d=await requestIdentity('applications');if(!still())return;heading(title,'Approval requires separate verified account provisioning.');
@@ -119,16 +123,24 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      submit(rf,'Save resource',()=>({type:'publishResource',resourceId:rid.value,category:category.value,title:rt.value,content:rc.value,active:ra.value==='yes'}));rb.append(rf);
     }
    }else if(key==='payments'){
-    const d=await list('payments');if(!still())return;heading(title,'Only server-reconciled payment evidence is displayed.');showList('payments','Evidence',d,['Payment ID','Partner','Amount','Status','Action'],x=>{const op=crypto.randomUUID();return [x.paymentId,x.partnerId,money(x.amountPaise),label(x.status),x.status==='verified'?action('Credit verified payment',()=>api('finance',{body:{type:'credit',id:op,partnerId:x.partnerId,evidenceId:x.id}})):'No verified credit']});
+    const d=await list('payments');if(!still())return;heading(title,'Only server-reconciled payment evidence is displayed.');showList('payments','Evidence',d,['Payment ID','Partner','Amount','Reconciled refunds','Status','Action'],x=>{
+     const op=crypto.randomUUID();
+     const control=x.attribution==='none'?'No partner attribution':x.status==='verified'&&typeof x.partnerId==='string'?action('Credit verified payment',()=>api('finance',{body:{type:'credit',id:op,partnerId:x.partnerId,evidenceId:x.id}})):x.status==='disputed'&&x.refundPolicyConfigured&&!x.chargebackReviewRequired?action('Reconcile verified refunds',()=>api('finance',{body:{type:'reconcileRefunds',id:op,partnerId:x.partnerId,evidenceId:x.id}})):'Review required / no verified credit';
+     return [x.paymentId,x.attribution==='none'?'Direct customer':x.partnerId,money(x.amountPaise),money(x.refundReconciledPaise??0),label(x.status),control];
+    });
    }else if(key==='payouts'||key==='wallet'||key==='commission'){
     const d=key==='payouts'?await list('payouts'):null;
     const f=role==='partner'?await api('finance',{partnerId:overview.partnerId}):null;
     if(!still())return;heading(title,'Verified ledger values, INR. Payout transfer requires independently verified beneficiary and bank evidence.');
-    if(f)stat([['Credits',money(f.credits)],['Settled',money(f.debits)],['Reserved',money(f.reserved)],['Available',money(f.available)]]);
+    if(f){
+     stat([['Credits',money(f.credits)],['Settled',money(f.debits)],['Reserved',money(f.reserved)],['Available',money(f.available)]]);
+     if(f.reversed!==undefined)stat([['Reversed commission',money(f.reversed)],['Paid-out recovery shortfall',money(f.recoveryShortfall)],['Reservation shortfall',money(f.reservationShortfall)]]);
+     if(f.reviewRequired)message('Payment reversal review pending. New financial actions are paused.');
+    }
     if(d)showList('payouts','Payouts',d,['Partner','Payout','Amount','Status'],x=>[x.partnerId,x.payoutId,money(x.amountPaise),label(x.status)]);
     if(key==='payouts'&&role==='partner'){
      const destination=await api('business',{view:'destination'});if(!still())return;
-     const b=card('Request payout');if(!destination.verified){b.append(node('p','','A verified payout destination is required. Contact authorized support for verification.'));return}
+     const b=card('Request payout');if(f?.reviewRequired||f?.recoveryShortfall>0||f?.reservationShortfall>0){b.append(node('p','','New payout requests are unavailable pending commission reconciliation.'));return}if(!destination.verified){b.append(node('p','','A verified payout destination is required. Contact authorized support for verification.'));return}
      b.append(node('p','','Verified destination: '+(destination.maskedLabel||'Confirmed')));const form=node('form','v3-form'),amount=field(form,'Amount in INR');const btn=node('button','v3-primary','Reserve payout');btn.type='submit';form.append(btn);b.append(form);let op,old;
      form.onsubmit=async event=>{event.preventDefault();if(btn.disabled)return;btn.disabled=true;try{const value=decimal(amount.value);if(old!==value){old=value;op=crypto.randomUUID()}await api('finance',{body:{type:'reserve',id:op,partnerId:overview.partnerId,payoutId:op,amount:value}});await navigate(active)}catch{message('Reservation not completed. Verify available balance and retry.')}finally{btn.disabled=false}};
     }
@@ -136,7 +148,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
     if(key==='commission'&&role==='founder'){
      const partners=await list('partners');if(!still())return;
      const b=card('Partner ledger'),form=node('form','v3-form');if(!partners.items.length){b.append(node('p','','No partner ledgers configured.'));return}
-     const pick=field(form,'Partner','select',partners.items.map(x=>[x.id,x.id])),output=node('p');const btn=node('button','v3-primary','Load ledger');btn.type='submit';form.append(btn,output);b.append(form);form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;try{const v=await api('finance',{partnerId:pick.value});output.textContent='Credits: '+money(v.credits)+' · Available: '+money(v.available)+' · Reserved: '+money(v.reserved)}catch{output.textContent='Ledger unavailable.'}finally{btn.disabled=false}};
+     const pick=field(form,'Partner','select',partners.items.map(x=>[x.id,x.id])),output=node('p');const btn=node('button','v3-primary','Load ledger');btn.type='submit';form.append(btn,output);b.append(form);form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;try{const v=await api('finance',{partnerId:pick.value});output.textContent='Credits: '+money(v.credits)+' · Available: '+money(v.available)+ ' · Reserved: '+money(v.reserved)+(v.reversed!==undefined?' · Reversed commission: '+money(v.reversed)+' · Paid-out recovery shortfall: '+money(v.recoveryShortfall)+' · Reservation shortfall: '+money(v.reservationShortfall):'')+(v.reviewRequired?' · Review required':'')}catch{output.textContent='Ledger unavailable.'}finally{btn.disabled=false}};
     }
    }else if(key==='announcements'||key==='inbox'){
     const d=await list(key==='inbox'?'inbox':'announcements');if(!still())return;heading(title,'Private workspace communication.');

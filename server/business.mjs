@@ -1,7 +1,6 @@
 // Private pilot business engine. Membership is checked in the same transaction as writes.
 import {createHash} from 'node:crypto';
-import {FinanceError} from './finance.mjs';
-import {balance} from './ledger.mjs';
+import {FinanceError,financeTotals,reviewRequired} from './finance.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:undefined;
 function id(x){if(typeof x!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(x)||['__proto__','constructor','prototype'].includes(x))fail(400,'INVALID_ID');return x}
@@ -74,7 +73,7 @@ export function businessView(state,actor,view,cursor){
  }
  if(view==='payments'){
   if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
-  return paginate(Object.entries(state.paymentEvidence||{}).map(([evidenceId,e])=>({id:evidenceId,partnerId:e.partnerId,paymentId:e.paymentId,status:e.status,amountPaise:e.amountPaise,commissionBps:e.commissionBps,createdAt:e.createdAt||0})),cursor);
+  return paginate(Object.entries(state.paymentEvidence||{}).map(([evidenceId,e])=>({id:evidenceId,partnerId:e.partnerId,attribution:e.attribution??null,paymentId:e.paymentId,status:e.status,amountPaise:e.amountPaise,commissionBps:e.commissionBps,refundReportedPaise:e.refundReportedPaise??0,refundReconciledPaise:e.refundReconciledPaise??0,refundPolicyConfigured:e.commissionRefundPolicy==='proportional_net_v1',chargebackReviewRequired:e.chargebackReviewRequired===true,createdAt:e.createdAt||0})),cursor);
  }
  if(view==='destination'){
   if(scope.founder)fail(403,'ROLE_FORBIDDEN');
@@ -93,7 +92,7 @@ export function businessView(state,actor,view,cursor){
    const verified=new Set();
    for(const e of Object.values(state.paymentEvidence||{})){
     const d=own(b.deals,e.dealId),claim=own(state.paymentClaims,e.paymentId);
-    if(e.status==='verified'&&e.partnerId===partnerId&&d?.partnerId===partnerId&&claim?.partnerId===partnerId)verified.add(e.dealId);
+    if(e.status==='verified'&&(e.refundReconciledPaise??0)===0&&e.partnerId===partnerId&&d?.partnerId===partnerId&&claim?.partnerId===partnerId)verified.add(e.dealId);
    }
    return {partnerId,verifiedDeals:verified.size,tier:tiers.filter(t=>t.minDeals<=verified.size).at(-1)?.name??null,
     referrals:Object.values(b.referrals||{}).filter(r=>r.referrerId===partnerId).length,
@@ -104,7 +103,7 @@ export function businessView(state,actor,view,cursor){
  if(view==='overview'){
   const counts=Object.fromEntries(stages.map(s=>[s,deals.filter(d=>d.stage===s).length]));
   const ledger=scope.founder?null:own(state.ledgers,scope.partnerId);
-  return {role:actor.role,partnerId:scope.partnerId??null,dealCounts:counts,dealCount:deals.length,finance:ledger?balance(ledger):null};
+  return {role:actor.role,partnerId:scope.partnerId??null,dealCounts:counts,dealCount:deals.length,finance:ledger?{...financeTotals(ledger),...(reviewRequired(state,scope.partnerId)?{reviewRequired:true}:{})}:null};
  }
  fail(400,'INVALID_VIEW');
 }

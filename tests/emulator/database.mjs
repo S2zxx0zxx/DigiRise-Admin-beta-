@@ -40,5 +40,18 @@ try{
  assert.equal(final.reserved,80000);assert.equal(final.available,20000);
  const snapshot=(await db.ref('v3Finance/ledgers/P1/payouts').get()).val();
  assert.equal(Object.keys(snapshot).length,1);
- console.log('Database emulator: all direct client access denied, real concurrent reservation cannot overspend, cross-tenant access denied.');
+ const refundRoot=structuredClone(root);
+ refundRoot.paymentEvidence={pay_REV:{status:'verified',currency:'INR',partnerId:'P1',paymentId:'pay_REV',amountPaise:100000,commissionBps:1000,commissionRefundPolicy:'proportional_net_v1'}};
+ await db.ref('v3Finance').set(refundRoot);
+ await adapter.write(founder,{type:'credit',id:'RCREDIT',partnerId:'P1',evidenceId:'pay_REV'});
+ await db.ref('v3Finance/paymentEvidence/pay_REV').update({status:'disputed',refundReportedPaise:50000});
+ await db.ref('v3Finance/refundEvidence/rfnd_REV').set({refundId:'rfnd_REV',paymentId:'pay_REV',partnerId:'P1',currency:'INR',status:'processed',amountPaise:50000});
+ const reversal={type:'reconcileRefunds',id:'REVERSAL',partnerId:'P1',evidenceId:'pay_REV'};
+ const reconciliations=await Promise.allSettled([adapter.write(founder,reversal),adapter.write(founder,reversal)]);
+ assert.equal(reconciliations.filter(r=>r.status==='fulfilled').length,2);
+ const reversed=await adapter.read(partner,'P1');
+ assert.equal(reversed.reversed,5000);assert.equal(reversed.available,5000);
+ const entries=(await db.ref('v3Finance/ledgers/P1/entries').get()).val();
+ assert.equal(Object.keys(entries).length,2);assert.equal(entries.credit_pay_REV.amount,10000);
+ console.log('Database emulator: direct client access denied, reservation cannot overspend, cross-tenant access denied, duplicate concurrent refund reconciliation produces one accounting correction.');
 }finally{await db.goOffline();await deleteApp(app);await env.cleanup()}

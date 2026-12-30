@@ -16,8 +16,8 @@ const fixture=()=>({
   E2:{status:'verified',paymentId:'PAY1',partnerId:'P2',amountPaise:2500000,commissionBps:1000,currency:'INR'}
  },
  settlementEvidence:{
-  S1:{status:'verified',partnerId:'P1',payoutId:'OUT1',amountPaise:100000,reference:'utr123',currency:'INR'},
-  S2:{status:'verified',partnerId:'P2',payoutId:'OUT2',amountPaise:100000,reference:'UTR123',currency:'INR'}
+  S1:{status:'verified',partnerId:'P1',payoutId:'OUT1',destinationId:'D1',amountPaise:100000,reference:'utr123',currency:'INR'},
+  S2:{status:'verified',partnerId:'P2',payoutId:'OUT2',destinationId:'D2',amountPaise:100000,reference:'UTR123',currency:'INR'}
  }
 });
 const credit={type:'credit',id:'OP1',partnerId:'P1',evidenceId:'E1'};
@@ -73,6 +73,8 @@ test('settlement evidence must match the exact payout and global canonical refer
  s=executeFinance(s,partner,reserve);
  const mismatch=structuredClone(s);mismatch.settlementEvidence.S1.amountPaise=1;
  error(()=>executeFinance(mismatch,founder,settle),'SETTLEMENT_NOT_VERIFIED');
+ const wrongDestination=structuredClone(s);wrongDestination.settlementEvidence.S1.destinationId='D2';
+ error(()=>executeFinance(wrongDestination,founder,settle),'SETTLEMENT_NOT_VERIFIED');
  s=executeFinance(s,founder,settle);
  s.paymentEvidence.E2.paymentId='PAY2';
  s=executeFinance(s,founder,{...credit,partnerId:'P2',id:'OP4',evidenceId:'E2'});

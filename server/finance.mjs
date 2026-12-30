@@ -13,6 +13,7 @@ const positive=x=>Number.isSafeInteger(x)&&x>0?x:fail(400,'INVALID_AMOUNT');
 const types={
   credit:['type','id','partnerId','evidenceId'],
   creditBonus:['type','id','partnerId','evidenceId'],
+  reconcileRefunds:['type','id','partnerId','evidenceId'],
   reserve:['type','id','partnerId','payoutId','amount'],
   settle:['type','id','partnerId','payoutId','evidenceId'],
   reject:['type','id','partnerId','payoutId']
@@ -54,13 +55,25 @@ function getLedger(state,partnerId){
   if(!record(ledger)||ledger.partnerId!==partnerId)fail(404,'LEDGER_NOT_FOUND');
   return ledger;
 }
+// Project credits, paid payouts, and reversal exposure separately. A verified
+// accounting deficit is not a payout and must not be shown as spendable money.
+export function financeTotals(ledger){
+  const totals=balance(ledger);
+  const reversals=Object.values(ledger.entries||{}).filter(e=>e.type==='reversal').reduce((sum,e)=>sum+e.amount,0);
+  if(!Number.isSafeInteger(reversals)||reversals>totals.debits)fail(503,'RECONCILIATION_REQUIRED');
+  if(totals.available<0&&!reversals)fail(503,'RECONCILIATION_REQUIRED');
+  const recoveryShortfall=Math.max(0,-totals.available-totals.reserved);
+  const reservationShortfall=Math.max(0,-totals.available)-recoveryShortfall;
+  return reversals?{...totals,debits:totals.debits-reversals,reversed:reversals,available:Math.max(0,totals.available),recoveryShortfall,reservationShortfall}:totals;
+}
+export function reviewRequired(state,partnerId){
+  return own(state.financeHolds,partnerId)?.active===true||Object.values(state.paymentEvidence||{}).some(e=>e.partnerId===partnerId&&e.status==='disputed');
+}
 export function viewFinance(state,actor,partnerId) {
   id(partnerId);
   authorize(state,actor,partnerId);
   const ledger=getLedger(state,partnerId);
-  const totals=balance(ledger);
-  if(totals.available<0)fail(503,'RECONCILIATION_REQUIRED');
-  return {partnerId, currency:'INR', unit:'paise', ...totals};
+  return {partnerId, currency:'INR', unit:'paise', ...financeTotals(ledger), ...(reviewRequired(state,partnerId)?{reviewRequired:true}:{})};
 }
 function claim(index,key,command){
   const existing=own(index,key);
@@ -70,7 +83,6 @@ export function executeFinance(state,actor,input) {
   const c=parseCommand(input);
   const authorized=authorize(state,actor,c.partnerId,c.type);
   const current=getLedger(state,c.partnerId);
-  if(c.type!=='reject'&&own(state.financeHolds,c.partnerId)?.active===true)fail(409,'REVERSAL_REVIEW_REQUIRED');
   if(Buffer.byteLength(JSON.stringify(state))>2_000_000)fail(503,'FINANCE_CAPACITY_REACHED');
   const next=structuredClone(state);
   next.paymentClaims??={};next.settlementClaims??={};next.bonusClaims??={};
@@ -81,6 +93,9 @@ export function executeFinance(state,actor,input) {
     if(prior.actor!==actor.uid||prior.requestFingerprint!==requestFingerprint)fail(409,'IDEMPOTENCY_CONFLICT');
     return state;
   }
+  // Idempotent retries of previously accepted operations are not blocked by a
+  // later provider hold; new writes must respect every outstanding payment.
+  if(!['reject','reconcileRefunds'].includes(c.type)&&reviewRequired(state,c.partnerId))fail(409,'REVERSAL_REVIEW_REQUIRED');
   let command={type:c.type,id:c.id,partnerId:c.partnerId};
   if(c.type==='reserve'){
     const destination=own(state.payoutDestinations,c.partnerId);
@@ -93,10 +108,44 @@ export function executeFinance(state,actor,input) {
     // Evidence is produced only by a trusted payment reconciliation pipeline, never this API.
     if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||!validId(evidence.paymentId)||!Number.isSafeInteger(evidence.amountPaise)||evidence.amountPaise<=0||!Number.isInteger(evidence.commissionBps)||evidence.commissionBps<=0||evidence.commissionBps>10000)fail(409,'PAYMENT_NOT_VERIFIED');
     claim(next.paymentClaims,evidence.paymentId,c);
-    const amount=commissionPaise(evidence.amountPaise,evidence.commissionBps);
+    const net=evidence.refundReconciledPaise??0;
+    if(!Number.isSafeInteger(net)||net<0||net>=evidence.amountPaise||net>0&&evidence.commissionRefundPolicy!=='proportional_net_v1'||evidence.chargebackReviewRequired===true)fail(409,'REFUND_POLICY_NOT_VERIFIED');
+    const amount=commissionPaise(evidence.amountPaise-net,evidence.commissionBps);
     if(amount<=0)fail(409,'ZERO_COMMISSION');
     command={...command,verifiedPaymentId:evidence.paymentId,amount};
     next.paymentClaims[evidence.paymentId]={partnerId:c.partnerId,operationId:c.id};
+  }else if(c.type==='reconcileRefunds'){
+    const e=own(state.paymentEvidence,c.evidenceId);
+    if(!record(e)||e.status!=='disputed'||e.currency!=='INR'||e.partnerId!==c.partnerId||e.paymentId!==c.evidenceId||!validId(e.paymentId)||
+       !Number.isSafeInteger(e.amountPaise)||e.amountPaise<=0||!Number.isInteger(e.commissionBps)||e.commissionBps<=0||e.commissionBps>10000||
+       e.commissionRefundPolicy!=='proportional_net_v1'||e.chargebackReviewRequired===true)fail(409,'REFUND_POLICY_NOT_VERIFIED');
+    const refunds=Object.values(state.refundEvidence||{}).filter(r=>r.paymentId===e.paymentId);
+    if(!refunds.length||refunds.some(r=>r.partnerId!==c.partnerId||r.currency!=='INR'||!['processed','failed'].includes(r.status)||!Number.isSafeInteger(r.amountPaise)||r.amountPaise<=0))fail(409,'REFUND_NOT_VERIFIED');
+    const refunded=refunds.filter(r=>r.status==='processed').reduce((sum,r)=>sum+r.amountPaise,0);
+    if(!Number.isSafeInteger(refunded)||refunded>e.amountPaise||refunded!==(e.refundReportedPaise??0)||refunded<(e.refundReconciledPaise??0))fail(409,'REFUND_RECONCILIATION_REQUIRED');
+    const previousCredit=own(current.entries,'credit_'+e.paymentId);
+    const previousClaim=own(state.paymentClaims,e.paymentId);
+    if(Boolean(previousCredit)!==Boolean(previousClaim)||previousClaim&&previousClaim.partnerId!==c.partnerId||previousCredit&&(previousCredit.type!=='credit'||previousCredit.source!==e.paymentId||previousCredit.reward===true))fail(409,'PAYMENT_CONFLICT');
+    const earned=e.amountPaise===refunded?0:commissionPaise(e.amountPaise-refunded,e.commissionBps);
+    const reversed=Object.values(current.entries||{}).filter(x=>x.type==='reversal'&&x.source===e.paymentId).reduce((sum,x)=>sum+x.amount,0);
+    const priorNet=(previousCredit?.amount??0)-reversed;
+    const delta=previousCredit?priorNet-earned:0;
+    if(!Number.isSafeInteger(delta)||delta<0||priorNet<0)fail(409,'REFUND_RECONCILIATION_REQUIRED');
+    // Only a trusted snapshotted contract permits a proportional commission
+    // reversal; founder approval records an accounting correction, not a wire.
+    const updated=next.paymentEvidence[c.evidenceId];
+    updated.refundReconciledPaise=refunded;
+    updated.status=refunded===e.amountPaise?'refunded':'verified';
+    const hold=own(next.financeHolds,c.partnerId);
+    if(hold?.active===true&&hold.reason==='PROVIDER_REVERSAL_REVIEW'&&!Object.values(next.paymentEvidence).some(x=>x.partnerId===c.partnerId&&x.status==='disputed'))hold.active=false;
+    if(delta>0)command={...command,type:'reverse',verifiedPaymentId:e.paymentId,amount:delta};
+    else {
+      const ledger=structuredClone(current);ledger.operations??={};
+      ledger.operations[c.id]={actor:actor.uid,fingerprint:JSON.stringify(command),requestFingerprint};
+      next.ledgers[c.partnerId]=ledger;
+      if(Buffer.byteLength(JSON.stringify(next))>2_000_000)fail(503,'FINANCE_CAPACITY_REACHED');
+      return next;
+    }
   }else if(c.type==='creditBonus'){
     const evidence=own(state.bonusEvidence,c.evidenceId);
     if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||!validId(evidence.bonusId)||evidence.bonusId.length>120||!Number.isSafeInteger(evidence.amountPaise)||evidence.amountPaise<=0||!['tier','referral','milestone'].includes(evidence.kind))fail(409,'BONUS_NOT_VERIFIED');
@@ -106,7 +155,7 @@ export function executeFinance(state,actor,input) {
   }else if(c.type==='settle'){
     const evidence=own(state.settlementEvidence,c.evidenceId);
     const payout=own(current.payouts,c.payoutId);
-    if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||evidence.payoutId!==c.payoutId||!record(payout)||evidence.amountPaise!==payout.amount||!validId(evidence.reference))fail(409,'SETTLEMENT_NOT_VERIFIED');
+    if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||evidence.payoutId!==c.payoutId||!record(payout)||evidence.amountPaise!==payout.amount||!validId(evidence.reference)||!validId(payout.destinationId)||evidence.destinationId!==payout.destinationId)fail(409,'SETTLEMENT_NOT_VERIFIED');
     // Canonical upper-case reference prevents case-based duplication across partners.
     const reference=evidence.reference.toUpperCase();
     claim(next.settlementClaims,reference,c);
