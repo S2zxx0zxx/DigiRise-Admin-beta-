@@ -54,3 +54,6 @@ Paste updated rules in Firebase Console → Realtime Database → Rules.
   <i>Engineered for Performance. Built for Growth.</i><br>
   <b>© DigiRise India</b>
 </div>
+
+## Nexto Premium OS visual refresh
+Design source: DigiRise-India at a9830de7721ff41b4b01e33295c1975b9d234f12. All three HTML entry points use `css/nexto-premium.css`, DM Sans, shared light/dark semantic tokens, Nexto pills, consistent card surfaces, responsive dashboards and reduced-motion behavior. Legacy layout/visibility CSS and existing Firebase business handlers remain for compatibility. The UI regression workflow tests static contracts and isolated browser presentation; live authorization and real financial writes require separate authenticated acceptance. No new runtime framework or paid dependency.

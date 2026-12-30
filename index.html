@@ -7,26 +7,27 @@
   <meta name="description" content="DigiRise India Growth Partner Program - Earn 10-15% commission per deal. Work from home with instant payouts and zero targets.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="apple-touch-icon" href="favicon.svg">
-  <meta name="theme-color" content="#C8890A">
+  <meta name="theme-color" content="#f7f6f5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="DigiRise OS">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/shared.css">
   <link rel="stylesheet" href="css/foundation.css">
   <link rel="stylesheet" href="css/index.css">
   <link rel="stylesheet" href="css/enhancements.css">
-  <link rel="stylesheet" href="css/gemini-mesh.css">
   <link rel="stylesheet" href="css/digirise-nextgen.css">
   <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/nexto-premium.css">
+  <script src="js/theme-init.js"></script>
 </head>
-<body>
+<body class="os-nexto os-public">
 
   <!-- VIEW 1: PUBLIC LANDING PAGE -->
-  <div class="theme-toggle-wrapper">
+  <header class="os-public-header"><a class="os-wordmark" href="#public" aria-label="DigiRise Growth Partner Program">DigiRise.<small>Growth Partner Program</small></a><div class="theme-toggle-wrapper">
     <button id="themeToggleBtn" class="theme-toggle-btn" aria-label="Toggle theme" title="Toggle dark/light mode" type="button">
       <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
@@ -44,10 +45,10 @@
       </svg>
     </button>
   </div>
+  </header>
   <div id="view-public" class="view active">
     
     <!-- HERO SECTION -->
-    <div class="mesh-ambient" aria-hidden="true"></div>
     <section class="pub-hero" data-testid="hero-section">
       <div class="hero-eyebrow" data-testid="hero-eyebrow">
         <span></span> Now Recruiting Growth Partners
@@ -60,7 +61,7 @@
       </p>
       <div class="hero-btns" data-testid="hero-cta-row">
         <button class="btn-gold offset-btn" data-testid="hero-apply-btn" onclick="openWhatsAppApply()">Apply on WhatsApp 🚀</button>
-        <a href="#login" data-testid="hero-login-link"><button class="btn-ghost">Partner Login →</button></a>
+        <a href="#login" data-testid="hero-login-link" class="btn-ghost">Partner Login →</a>
       </div>
 
       <div class="hero-live-badge" data-testid="hero-live-badge" aria-live="polite">

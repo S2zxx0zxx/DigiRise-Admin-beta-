@@ -2,10 +2,10 @@
   try {
     const saved = localStorage.getItem('digirise-theme');
     const theme = saved === 'light' || saved === 'dark' 
-      ? saved : 'dark';
+      ? saved : 'light';
     document.documentElement.setAttribute('data-theme', theme);
   } catch (e) {
-    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.setAttribute('data-theme', 'light');
   }
 })();
 
@@ -217,7 +217,7 @@ function injectMeshBackground() {
   document.body.insertBefore(meshEl, document.body.firstChild);
 }
 
-document.addEventListener('DOMContentLoaded', injectMeshBackground);
+// Nexto Premium uses static surfaces; legacy animated mesh is retired.
 
 // SESSION 3 — PHASE E4: Milestone Confetti Celebration
 function celebrateMilestone() {
