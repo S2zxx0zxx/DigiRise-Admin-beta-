@@ -10,16 +10,16 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  const root=document.getElementById('secure-workspace');
  if(!auth?.currentUser||!root)return false;
  let overview;
- const cache=new Map();
  async function api(path,{view,cursor,partnerId,body}={}){
   if(!auth.currentUser)throw Error('Session expired');
   const q=new URLSearchParams();if(view)q.set('view',view);if(cursor)q.set('cursor',cursor);if(partnerId)q.set('partnerId',partnerId);
-  const key=path+'?'+q.toString(),cached=cache.get(key);
-  if(!body&&cached&&Date.now()-cached.time<15_000)return cached.data;
+  // Role/assignment may have changed since the previous screen. Private
+  // navigation always reauthorizes against server state; no data cache.
+  const key=path+'?'+q.toString();
   const token=await auth.currentUser.getIdToken();
   const r=await fetch('/api/'+key,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
   const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Service unavailable'),{status:r.status});
-  if(body)cache.clear();else cache.set(key,{data,time:Date.now()});return data;
+  return data;
  }
  try{overview=await api('business',{view:'overview'});if(overview.role!==role)return false}catch{return false}
  const items=role==='founder'?admin:partner;
@@ -30,7 +30,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  const menu=node('button','v3-mobile-menu','☰');menu.setAttribute('aria-label','Open navigation');menu.onclick=()=>root.classList.toggle('v3-open');
  const current=node('strong','','Workspace'),right=node('div','v3-header-group'),theme=node('button','','Theme'),logout=node('button','','Sign out');
  theme.onclick=()=>{const html=document.documentElement;html.dataset.theme=html.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('digirise-theme',html.dataset.theme)}catch{}};
- logout.onclick=async()=>{cache.clear();root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit()};
+ logout.onclick=async()=>{root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit()};
  group.append(menu,current);right.append(theme,logout);header.append(group,right);main.append(header,content);
  const backdrop=node('button','v3-backdrop');backdrop.setAttribute('aria-label','Close navigation');backdrop.onclick=()=>root.classList.remove('v3-open');
  root.append(backdrop,sidebar,main);let active='overview',seq=0;
@@ -86,6 +86,10 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      if(d.finance.reviewRequired)message('Payment reversal review pending. New financial actions are paused.');
     }
     const b=card('Pipeline');table(b,['Stage','Deals'],Object.entries(d.dealCounts).map(([k,v])=>[label(k),v]));
+    if(Number.isSafeInteger(d.intakeCount)&&d.intakeCounts){
+     const incoming=card('Website inquiries');incoming.append(node('p','','Accepted canonical leads; not verified contracts or won deals.'));
+     table(incoming,['Status','Inquiries'],Object.entries(d.intakeCounts).map(([k,v])=>[label(k),v]));
+    }
    }else if(key==='applications'){
     const d=await requestIdentity('applications');if(!still())return;heading(title,'Approval requires separate verified account provisioning.');
     const b=card('Pending applications');table(b,['Name','Submitted','Action'],d.applications.map(a=>[a.name,new Date(a.submittedAt).toLocaleDateString(),(()=>{const controls=node('div');controls.append(action('Approve for provisioning',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'approve'})),action('Reject',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'reject'})));return controls})()]));
@@ -95,11 +99,33 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
    }else if(key==='deals'||key==='history'){
     const d=await list('deals');if(!still())return;heading(title,'Server-side deal pipeline and recorded history.');
     const rows=x=>{
-     const cells=[x.name,x.serviceName,label(x.stage),money(x.quotedPricePaise)];
+     const incoming=x.canonicalLead;
+     const cells=[x.name,x.serviceName,incoming?'Website lead · '+label(incoming.status):label(x.stage),incoming?'No approved quote':money(x.quotedPricePaise)];
      if(role==='founder'){
-      const controls=node('div');for(const stage of stages[x.stage]||[]){const operationId=crypto.randomUUID();controls.append(action(label(stage),()=>api('business',{body:{type:'stageDeal',id:operationId,dealId:x.id,stage}})))}cells.push(controls);
+      const controls=node('div');
+      if(incoming){
+       const details=node('details'),summary=node('summary','','Intake '+incoming.reference);
+       details.append(summary,node('p','','Contact: '+x.contact),node('p','','Source status: '+label(incoming.status)+' · v'+incoming.version));
+       const info=x.intakeDetails||{};
+       for(const [key,labelText] of [['phone','Phone'],['company','Company'],['website','Website'],['wings','Business wings'],['budget','Budget'],['message','Requirements'],['planId','Plan'],['tenure','Months'],['serviceIds','Selected services']]){
+        if(info[key]!==undefined)details.append(node('p','',labelText+': '+(Array.isArray(info[key])?info[key].join(', '):info[key])));
+       }
+       details.append(node('p','','Marketing opt-in: '+(info.marketingConsent===true?'Yes':'No')));
+       const estimate=x.intakeEstimate;
+       if(estimate)details.append(node('p','','Nonbinding estimate; taxes and external costs excluded. '+(estimate.planId?'Contract subtotal '+money(estimate.contractSubtotalMinor):'Monthly '+money(estimate.monthlySubtotalMinor)+' · Other '+money(estimate.otherSubtotalMinor))));
+       controls.append(details,node('p','','Assigned partner: '+(x.partnerId||'Unassigned')));
+       if(x.assignmentAllowed||x.assignmentRemovalAllowed){
+        const form=node('form','v3-form'),partner=field(form,'Partner ID (blank removes access)'),reason=field(form,'Authorized assignment reason'),confirmed=field(form,'I confirm that access is authorized for this inquiry and partner','checkbox');
+        partner.required=false;partner.value=x.assignmentAllowed?(x.partnerId||''):'';
+        if(!x.assignmentAllowed)partner.disabled=true;
+        submit(form,'Save authorized assignment',()=>({type:'assignCanonicalLead',dealId:x.id,partnerId:partner.value.trim()||null,expectedAssignmentVersion:x.assignmentVersion,authorizationConfirmed:confirmed.checked,reason:reason.value}));
+        controls.append(form);
+       }else controls.append(node('p','','Assignment unavailable: '+(x.assignmentLocked?'financial review required':'intake not assignable')));
+       controls.append(node('p','','Canonical status is read-only; update its authoritative workflow, not this projection.'));
+      }else for(const stage of stages[x.stage]||[]){const operationId=crypto.randomUUID();controls.append(action(label(stage),()=>api('business',{body:{type:'stageDeal',id:operationId,dealId:x.id,stage}})))}
+      cells.push(controls);
      }return cells;
-    };showList('deals','Deals',d,['Client','Service','Stage','Quoted price',...(role==='founder'?['Next action']:[])],rows);
+    };showList('deals','Deals and website inquiries',d,['Client','Service','Stage / Lead status','Quoted price',...(role==='founder'?['Next action']:[])],rows);
    }else if(key==='new'){
     const d=await list('catalog');if(!still())return;heading(title,'Submit a lead with authorized contact details. No commission is credited until collection is verified.');
     const b=card('Deal details'),form=node('form','v3-form');

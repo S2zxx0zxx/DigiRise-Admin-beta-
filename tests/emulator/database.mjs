@@ -4,6 +4,9 @@ import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testin
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getDatabase} from 'firebase-admin/database';
 import {provider} from '../../server/firebase-finance.mjs';
+import {intakeProjectionProvider} from '../../server/firebase-intake-projection.mjs';
+import {parseProjection,projectionDealId} from '../../server/intake-projection.mjs';
+import {businessProvider} from '../../server/firebase-business.mjs';
 
 // Hard gate: never run on an external host or real project.
 assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST,'127.0.0.1:9009');
@@ -53,5 +56,21 @@ try{
  assert.equal(reversed.reversed,5000);assert.equal(reversed.available,5000);
  const entries=(await db.ref('v3Finance/ledgers/P1/entries').get()).val();
  assert.equal(Object.keys(entries).length,2);assert.equal(entries.credit_pay_REV.amount,10000);
- console.log('Database emulator: direct client access denied, reservation cannot overspend, cross-tenant access denied, duplicate concurrent refund reconciliation produces one accounting correction.');
+ const intakeRoot=structuredClone(root);intakeRoot.migrationAccepted=true;intakeRoot.business={enabled:true};
+ await db.ref('v3Finance').set(intakeRoot);
+ const leadId='12345678-1234-4234-8234-123456789abc',createdAt=Date.now()-1000;
+ const lead=parseProjection({jobId:leadId+':1:portal',reference:'DR-'+leadId,contactId:'22345678-1234-4234-8234-123456789abc',kind:'contact',data:{kind:'contact',name:'Synthetic inquiry',email:'fixture@example.invalid',marketingConsent:false,noticeVersion:'DR-LEADS-001'},estimate:null,status:'new',createdAt:new Date(createdAt).toISOString()},Date.now());
+ const gateway=intakeProjectionProvider();
+ const projectionResults=await Promise.allSettled([gateway.project(lead,Date.now()),gateway.project(lead,Date.now())]);
+ assert.equal(projectionResults.filter(r=>r.status==='fulfilled').length,2);
+ const business=businessProvider(),canonicalId=projectionDealId(leadId);
+ assert.equal((await business.read(founder,'deals')).items.length,1);
+ assert.equal((await business.read(partner,'deals')).items.length,0);
+ await business.write(founder,{type:'assignCanonicalLead',id:'ASSIGN_LEAD',dealId:canonicalId,partnerId:'P1',expectedAssignmentVersion:0,authorizationConfirmed:true,reason:'Synthetic authorized assignment'},Date.now());
+ assert.equal((await business.read(partner,'deals')).items.length,1);
+ assert.equal((await business.read({uid:'p2',role:'partner'},'deals')).items.length,0);
+ const projected=(await db.ref('v3Finance/business/deals').get()).val();
+ assert.equal(Object.keys(projected).length,1);assert.equal(Object.keys(projected[canonicalId].projectionReceipts).length,1);
+ await assertFails(env.authenticatedContext('p1',{role:'partner'}).database().ref('v3Finance/business/deals/'+canonicalId).once('value'));
+ console.log('Database emulator: direct client access denied, concurrent reserve/refund/intake integrity, cross-tenant access denied, explicit assignment required.');
 }finally{await db.goOffline();await deleteApp(app);await env.cleanup()}
