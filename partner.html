@@ -448,6 +448,8 @@
   </style>
   <link rel="stylesheet" href="css/nexto-premium.css">
   <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="css/workspace.css">
+  <script defer src="js/workspace.js"></script>
 </head>
 
 <body class="os-nexto os-partner">
@@ -463,7 +465,7 @@
   </div>
 
   <header class="top-header">
-    <div class="header-content">
+    <div class="header-content"><button type="button" class="workspace-menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded="false">☰</button>
       <div class="header-primary-group">
         <a href="index.html" class="logo-area brand-lockup" aria-label="DigiRise OS home" data-testid="brand-lockup-partner">
           <span class="brand-mark" aria-hidden="true">
@@ -537,7 +539,7 @@
         </button>
       </div>
     </div>
-    <nav class="nav-tabs" aria-label="Partner workspace navigation">
+    <nav class="nav-tabs" id="workspace-navigation" aria-label="Partner workspace navigation"><div class="workspace-nav-title">DigiRise<span>Partner workspace</span></div>
       <button class="tab-btn active" data-target="overview" data-testid="tab-overview">Overview</button>
       <button class="tab-btn" data-target="logDeal" data-testid="tab-log-deal">Log Deal</button>
       <button class="tab-btn" data-target="pipeline" data-testid="tab-pipeline">Pipeline</button>
@@ -546,8 +548,8 @@
       <button class="tab-btn" data-target="trophies" data-testid="tab-trophies">Trophies</button>
       <button class="tab-btn" data-target="calculator" data-testid="tab-calc">Calc</button>
       <button class="tab-btn" data-target="profile" data-testid="tab-profile">Profile</button>
-    </nav>
-  </header>
+    <div class="workspace-nav-footer"><button type="button" class="workspace-command">Search actions <kbd>Ctrl K</kbd></button></div></nav>
+  </header><button type="button" class="workspace-collapse" aria-label="Collapse navigation" aria-controls="workspace-navigation" aria-expanded="true">‹</button><button type="button" class="workspace-backdrop" aria-label="Close navigation" hidden></button>
 
   <div id="notificationPanel" class="notification-panel">
     <div class="panel-header">
@@ -1232,7 +1234,7 @@
       </p>
       <ul class="pwa-install-perks">
         <li>Full-screen dashboard, no browser bar</li>
-        <li>Works offline — deals sync when you're back</li>
+        <li>Offline shell available; business actions require a connection</li>
         <li>Instant open from home screen icon</li>
       </ul>
       <div class="pwa-install-actions">

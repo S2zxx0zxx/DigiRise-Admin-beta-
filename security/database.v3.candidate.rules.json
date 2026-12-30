@@ -1,0 +1,32 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "publicSummary": {
+      ".read": true
+    },
+    "partners": {
+      "$code": {
+        ".read": "auth != null && auth.token.role === 'founder' || auth != null && auth.token.role === 'partner' && auth.token.partnerCode === $code"
+      }
+    },
+    "deals": {
+      "$code": {
+        ".read": "auth != null && auth.token.role === 'founder' || auth != null && auth.token.role === 'partner' && auth.token.partnerCode === $code"
+      }
+    },
+    "ledger": {
+      "$code": {
+        ".read": "auth != null && auth.token.role === 'founder' || auth != null && auth.token.role === 'partner' && auth.token.partnerCode === $code"
+      }
+    },
+    "payouts": {
+      "$code": {
+        ".read": "auth != null && auth.token.role === 'founder' || auth != null && auth.token.role === 'partner' && auth.token.partnerCode === $code"
+      }
+    },
+    "adminNotes": {
+      ".read": "auth != null && auth.token.role === 'founder'"
+    }
+  }
+}

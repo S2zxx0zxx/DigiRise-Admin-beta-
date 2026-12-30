@@ -1,64 +1,14 @@
-const DIGIRISE_CACHE_VERSION = 'digirise-v4-nexto';
-const STATIC_ASSETS = [
-  './index.html','./partner.html','./admin.html','./css/shared.css',
-  './css/foundation.css','./css/index.css','./css/partner.css','./css/admin.css',
-  './css/enhancements.css','./css/digirise-nextgen.css','./css/nexto-premium.css',
-  './js/theme-init.js','./favicon.svg','./manifest.json'
-].map(path => new URL(path, self.registration.scope).href);
-
-self.addEventListener('install', function(event) {
-  event.waitUntil(
-    caches.open(DIGIRISE_CACHE_VERSION).then(function(cache) {
-      return cache.addAll(STATIC_ASSETS).catch(function(err) {
-        console.warn('Some assets failed to pre-cache:', err);
-      });
-    })
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', function(event) {
-  event.waitUntil(
-    caches.keys().then(function(keys) {
-      return Promise.all(
-        keys.filter(function(key) {
-          return key.startsWith('digirise-') && key !== DIGIRISE_CACHE_VERSION;
-        }).map(function(key) {
-          return caches.delete(key);
-        })
-      );
-    })
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', function(event) {
-  const url = event.request.url;
-
-  // NEVER cache or intercept Firebase requests — 
-  // always go to network for anything realtime-related
-  if (url.includes('firebaseio.com') || 
-      url.includes('firebasedatabase.app') || 
-      url.includes('googleapis.com')) {
-    return;
-  }
-
-  // For JS files, always prefer network (so app logic 
-  // updates are never stuck on stale cache)
-  if (url.endsWith('.js')) {
-    event.respondWith(
-      fetch(event.request).catch(function() {
-        return caches.match(event.request);
-      })
-    );
-    return;
-  }
-
-  // For static HTML/CSS, network-first with cache fallback
-  // (cache-first causes stale CSS during development)
-  event.respondWith(
-    fetch(event.request).catch(function() {
-      return caches.match(event.request);
-    })
-  );
+const CACHE='digirise-v5-workspace';
+const scope=new URL(self.registration.scope);
+const paths=['css/shared.css','css/foundation.css','css/index.css','css/partner.css','css/admin.css','css/enhancements.css','css/digirise-nextgen.css','css/nexto-premium.css','css/workspace.css','js/theme-init.js','js/workspace.js','favicon.svg','manifest.json','offline.html'];
+const allowed=new Set(paths.map(p=>new URL(p,scope).href));
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...allowed]))));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith('digirise-')&&name!==CACHE)await caches.delete(name);await self.clients.claim()})()));
+self.addEventListener('message',event=>{if(event.data?.type==='ACTIVATE_UPDATE')self.skipWaiting()});
+self.addEventListener('fetch',event=>{
+ const req=event.request,url=new URL(req.url);
+ if(req.method!=='GET'||url.origin!==scope.origin||!url.href.startsWith(scope.href)||req.headers.has('Authorization'))return;
+ if(req.mode==='navigate'){event.respondWith(fetch(req).catch(()=>caches.match(new URL('offline.html',scope).href)));return}
+ if(!allowed.has(url.href))return;
+ event.respondWith((async()=>{const cache=await caches.open(CACHE);try{const res=await fetch(req);if(res.ok&&res.type==='basic')await cache.put(req,res.clone());return res}catch{return (await cache.match(req))||Response.error()}})());
 });
