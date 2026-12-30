@@ -7,6 +7,9 @@ import {provider} from '../../server/firebase-finance.mjs';
 import {intakeProjectionProvider} from '../../server/firebase-intake-projection.mjs';
 import {parseProjection,projectionDealId} from '../../server/intake-projection.mjs';
 import {businessProvider} from '../../server/firebase-business.mjs';
+import {checkoutProvider} from '../../server/firebase-checkout.mjs';
+import {quotePreview,quoteCommand,quoteCommandResult} from '../../server/quote-approval.mjs';
+import {CATALOG_VERSION,CATALOG_SHA} from '../../server/catalog/approved-catalog.mjs';
 
 // Hard gate: never run on an external host or real project.
 assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST,'127.0.0.1:9009');
@@ -72,5 +75,18 @@ try{
  const projected=(await db.ref('v3Finance/business/deals').get()).val();
  assert.equal(Object.keys(projected).length,1);assert.equal(Object.keys(projected[canonicalId].projectionReceipts).length,1);
  await assertFails(env.authenticatedContext('p1',{role:'partner'}).database().ref('v3Finance/business/deals/'+canonicalId).once('value'));
- console.log('Database emulator: direct client access denied, concurrent reserve/refund/intake integrity, cross-tenant access denied, explicit assignment required.');
+ await db.ref('v3Finance/quoteApprovalEnabled').set(true);
+ const quoteLead='12345678-1234-4234-8234-123456789abd',quoteNow=Date.now();
+ const quoteProjection=parseProjection({jobId:quoteLead+':1:portal',reference:'DR-'+quoteLead,contactId:'22345678-1234-4234-8234-123456789abd',kind:'contact',data:{kind:'contact',name:'Synthetic quotation',email:'quote@example.invalid',marketingConsent:false,noticeVersion:'DR-LEADS-001'},estimate:null,status:'new',createdAt:new Date(quoteNow).toISOString()},quoteNow);
+ await gateway.project(quoteProjection,quoteNow);
+ const quoteStore=checkoutProvider();
+ const quoteRequest={action:'preview',leadId:quoteLead,catalogVersion:CATALOG_VERSION,catalogSha256:CATALOG_SHA,selection:{kind:'plan',planId:'foundation',months:3},taxPaise:0,externalCostsExcluded:true};
+ const preview=quotePreview(await quoteStore.read(),founder,quoteRequest,quoteNow);
+ const approve={...quoteRequest,action:'approve',operationId:'QUOTE_APPROVE_SYNTHETIC',expectedSelectionDigest:preview.selectionDigest,expectedTotalPaise:preview.totalAmountPaise,expectedLeadVersion:preview.leadVersion,expectedAssignmentVersion:preview.assignmentVersion,expectedQuoteRevision:preview.quoteRevision,scopeText:'Fixture approved scope of work',termsText:'Fixture agreed upfront terms',contractVersion:'FixtureContract',acceptanceReference:'FixtureDocument',taxTreatmentReference:'FixtureTax',expiryHours:24,milestoneLabels:['Scope accepted'],attribution:'none',commissionPolicyId:null,approvalConfirmed:true,customerAcceptanceConfirmed:true,taxTreatmentConfirmed:true};
+ const approvedQuotes=await Promise.allSettled([quoteStore.atomic(s=>quoteCommand(s,founder,approve,quoteNow)),quoteStore.atomic(s=>quoteCommand(s,founder,approve,quoteNow))]);
+ assert.equal(approvedQuotes.filter(r=>r.status==='fulfilled').length,2);
+ const qState=await quoteStore.read(),approvedQuote=quoteCommandResult(qState,founder,approve,quoteNow).quote;
+ assert.equal(Object.keys(qState.checkoutQuotes).length,1);assert.equal(approvedQuote.amountPaise,6899700);assert.equal(qState.checkoutOrders,undefined);
+ await assertFails(env.authenticatedContext('p1',{role:'partner'}).database().ref('v3Finance/checkoutQuotes/'+approvedQuote.id).once('value'));
+ console.log('Database emulator: direct client access denied, concurrent reserve/refund/intake/quote integrity, cross-tenant access denied, explicit assignment and founder quote review required.');
 }finally{await db.goOffline();await deleteApp(app);await env.cleanup()}

@@ -10,9 +10,9 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  const root=document.getElementById('secure-workspace');
  if(!auth?.currentUser||!root)return false;
  let overview;
- async function api(path,{view,cursor,partnerId,body}={}){
+ async function api(path,{view,cursor,partnerId,leadId,body}={}){
   if(!auth.currentUser)throw Error('Session expired');
-  const q=new URLSearchParams();if(view)q.set('view',view);if(cursor)q.set('cursor',cursor);if(partnerId)q.set('partnerId',partnerId);
+  const q=new URLSearchParams();if(view)q.set('view',view);if(cursor)q.set('cursor',cursor);if(partnerId)q.set('partnerId',partnerId);if(leadId)q.set('leadId',leadId);
   // Role/assignment may have changed since the previous screen. Private
   // navigation always reauthorizes against server state; no data cache.
   const key=path+'?'+q.toString();
@@ -72,6 +72,76 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
   const next=node('button','','Next page');next.onclick=async()=>{next.disabled=true;try{const page=await api('business',{view,cursor:data.nextCursor});box.replaceChildren();render(box,page);nextPage(box,page,view,render)}catch{message('Unable to load next page.');next.disabled=false}};box.append(next)
  }
  const showList=(view,title,data,heads,rows)=>{const b=card(title);const render=(box,page)=>table(box,heads,page.items.map(rows));render(b,data);nextPage(b,data,view,render)};
+ // Dedicated review within the existing Deal Management row. Never initiate
+ // provider checkout from the quote approval UI.
+ async function quoteReview(box,leadId){
+  box.replaceChildren(node('p','','Loading authorized quote review…'));
+  const notify=text=>box.append(node('p','v3-status',text));
+  try{
+   const context=await api('quote',{leadId});if(!box.isConnected)return;
+   box.replaceChildren(node('h3','','Founder quote review'),node('p','','Staging review only. This does not create a provider order or collect money.'));
+   const history=node('section');table(history,['Revision','Status','Approved amount','Attribution'],context.quotes.map(q=>[q.revision,label(q.status),money(q.amountPaise),q.attribution==='partner'?q.partnerId:'Direct']));
+   box.append(history);
+   for(const q of context.quotes){
+    if(!q.commercialSnapshot)continue;
+    const details=node('details'),snapshot=q.commercialSnapshot;
+    details.append(node('summary','','Approved review · revision '+q.revision),node('p','','Quote '+q.id+' · expires '+new Date(q.expiresAt).toLocaleString()),
+     node('p','','Base '+money(snapshot.baseAmountPaise)+' · Tax '+money(snapshot.taxPaise)+' · Total '+money(q.amountPaise)+' · External costs excluded'),
+     node('p','','Scope: '+snapshot.scopeText),node('p','','Terms: '+snapshot.termsText),node('p','','Contract version '+snapshot.contractVersion+' · Customer acceptance '+snapshot.acceptanceReference+' · Tax review '+snapshot.taxTreatmentReference));
+    box.append(details);
+   }
+   for(const q of context.quotes.filter(q=>q.canRevoke)){
+    const form=node('form','v3-form'),reason=field(form,'Revoke revision '+q.revision+' reason'),confirmed=field(form,'Confirm revoke before checkout','checkbox');
+    const b=node('button','','Revoke unstarted quote');b.type='submit';form.append(b);let prior,operationId;
+    form.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;
+     try{if(prior!==reason.value){prior=reason.value;operationId=crypto.randomUUID()}await api('quote',{body:{action:'revoke',operationId,quoteId:q.id,revision:q.revision,reason:reason.value,cancellationConfirmed:confirmed.checked}});await quoteReview(box,leadId)}catch{notify('Revocation not completed. Verify no checkout exists and reauthorize.')}finally{b.disabled=false}
+    };box.append(form);
+   }
+   if(!context.canApprove){notify('A live approval, inactive intake or checkout review prevents a new quote.');return}
+   const catalog=context.catalog,form=node('form','v3-form'),kind=field(form,'Quote selection','select',[['plan','Managed plan'],['services','Individual services stack']]);
+   const plan=field(form,'Managed plan','select',catalog.plans.map(x=>[x.id,x.name+' · '+money(x.standardMonthlyPaise)+'/month']));
+   const serviceLabel=node('label','','Services (one of each reviewed scope)'),services=node('select');services.multiple=true;services.size=7;
+   for(const x of catalog.services){const o=node('option','',x.name+' · '+money(x.startingPricePaise)+'/'+x.unit);o.value=x.id;services.append(o)}
+   serviceLabel.append(services);form.append(serviceLabel);
+   const months=field(form,'Billing term in months','select',catalog.tenures.map(x=>[String(x),String(x)]));
+   const tax=field(form,'Verified tax amount in INR (enter 0 only if verified)'),previewButton=node('button','v3-primary','Review server price');previewButton.type='submit';form.append(previewButton);
+   const previewBox=node('section');box.append(form,previewBox);
+   const selection=()=>kind.value==='plan'?{kind:'plan',planId:plan.value,months:Number(months.value)}:{kind:'services',serviceIds:[...services.selectedOptions].map(o=>o.value),months:Number(months.value)};
+   const reset=()=>{plan.parentElement.hidden=kind.value!=='plan';plan.disabled=kind.value!=='plan';serviceLabel.hidden=kind.value!=='services';services.disabled=kind.value!=='services';previewBox.replaceChildren()};
+   kind.onchange=reset;for(const x of [plan,services,months,tax])x.addEventListener('change',()=>previewBox.replaceChildren());reset();
+   form.onsubmit=async e=>{
+    e.preventDefault();if(previewButton.disabled)return;previewButton.disabled=true;previewBox.replaceChildren();
+    let request;
+    try{
+     request={action:'preview',leadId,catalogVersion:catalog.version,catalogSha256:catalog.sha256,selection:selection(),taxPaise:decimal(tax.value),externalCostsExcluded:true};
+     const preview=await api('quote',{body:request});if(!previewBox.isConnected)return;
+     previewBox.append(node('h4','','Server-computed review'),node('p','','Base '+money(preview.baseAmountPaise)+' · Discount '+money(preview.discountPaise)+' · Tax '+money(preview.taxPaise)+' · Total upfront '+money(preview.totalAmountPaise)),node('p','','External and third-party costs excluded. Individual starting prices require your explicit agreed scope before approval.'));
+     const breakdown=node('details');breakdown.append(node('summary','','Selected line items'));table(breakdown,['Item','Unit price','Quantity','Subtotal'],preview.lines.map(x=>[x.name,money(x.unitPricePaise),x.quantity,money(x.lineAmountPaise)]));previewBox.append(breakdown);
+     const approval=node('form','v3-form');
+     function longField(title){const l=node('label','',title),v=node('textarea');v.required=true;v.maxLength=3000;v.rows=3;l.append(v);approval.append(l);return v}
+     const scope=longField('Agreed scope and deliverables'),terms=longField('Agreed terms and full upfront billing'),contract=field(approval,'Approved contract version ID'),acceptance=field(approval,'Customer acceptance record ID'),taxRef=field(approval,'Verified tax treatment record ID'),expiry=field(approval,'Quote expiry in hours (1–168)','number'),milestones=longField('Approved milestones (one per line)');
+     expiry.min='1';expiry.max='168';
+     const attr=field(approval,'Attribution','select',[['','Choose explicit attribution'],...(preview.partnerId?[['partner','Assigned partner '+preview.partnerId]]:[['none','Direct customer (no commission)']])]);
+     const policies=preview.compatibleCommissionPolicies||[];
+     const policy=field(approval,'Approved commission policy','select',[['','Choose matching policy'],...policies.map(x=>[x.id,x.id+' · '+x.contractVersion+' · '+x.commissionBps/100+'% of verified captured total'])]);
+     if(!preview.partnerId){policy.disabled=true;policy.required=false;policy.parentElement.hidden=true}
+     if(preview.partnerId&&!policies.length){notify('No approved commission mapping for this partner and selection. Quote approval is blocked.');return}
+     const reviewed=field(approval,'I reviewed the exact offer, scope, amount, terms and external cost exclusion','checkbox'),accepted=field(approval,'I verified the documented customer acceptance','checkbox'),taxConfirmed=field(approval,'I verified the legal tax treatment and referenced its record','checkbox');
+     const save=node('button','v3-primary','Approve reviewed quote');save.type='submit';approval.append(save);previewBox.append(approval);
+     let fingerprint,operationId;
+     approval.onsubmit=async e=>{
+      e.preventDefault();if(save.disabled)return;save.disabled=true;
+      try{
+       const command={...request,action:'approve',expectedSelectionDigest:preview.selectionDigest,expectedTotalPaise:preview.totalAmountPaise,expectedLeadVersion:preview.leadVersion,expectedAssignmentVersion:preview.assignmentVersion,expectedQuoteRevision:preview.quoteRevision,
+        scopeText:scope.value,termsText:terms.value,contractVersion:contract.value.trim(),acceptanceReference:acceptance.value.trim(),taxTreatmentReference:taxRef.value.trim(),expiryHours:Number(expiry.value),milestoneLabels:milestones.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),attribution:attr.value,commissionPolicyId:attr.value==='partner'?policy.value:null,approvalConfirmed:reviewed.checked,customerAcceptanceConfirmed:accepted.checked,taxTreatmentConfirmed:taxConfirmed.checked};
+       const fp=JSON.stringify(command);if(fp!==fingerprint){fingerprint=fp;operationId=crypto.randomUUID()}
+       await api('quote',{body:{...command,operationId}});await quoteReview(box,leadId);
+      }catch(e){notify(e.message==='QUOTE_REVIEW_CHANGED'?'The intake or review changed; reload review and recompute the quote.':'Quote not approved. Verify authorization, reviewed terms and policy; no order was created.')}finally{save.disabled=false}
+     };
+    }catch{notify('Server price review unavailable; verify catalog selection and tax amount.')}finally{previewButton.disabled=false}
+   };
+  }catch{if(box.isConnected)notify('Quote review unavailable. Recent verified Founder sign-in and configured catalog are required.')}
+ }
  async function navigate(key){
   active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
   const still=()=>version===seq&&!root.hidden;
@@ -122,6 +192,10 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
         controls.append(form);
        }else controls.append(node('p','','Assignment unavailable: '+(x.assignmentLocked?'financial review required':'intake not assignable')));
        controls.append(node('p','','Canonical status is read-only; update its authoritative workflow, not this projection.'));
+       if(incoming.id&&!['partner','feedback'].includes(incoming.kind)){
+        const review=node('button','','Review quote'),reviewBox=node('section');
+        review.onclick=()=>quoteReview(reviewBox,incoming.id);controls.append(review,reviewBox);
+       }
       }else for(const stage of stages[x.stage]||[]){const operationId=crypto.randomUUID();controls.append(action(label(stage),()=>api('business',{body:{type:'stageDeal',id:operationId,dealId:x.id,stage}})))}
       cells.push(controls);
      }return cells;

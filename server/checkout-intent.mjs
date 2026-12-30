@@ -3,6 +3,7 @@
 // payment amount, partner commission or checkout mapping from the browser.
 import {createHash} from 'node:crypto';
 import {FinanceError} from './finance.mjs';
+import {validCommercialSnapshot} from './quote-commercial.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(obj,k)=>obj&&Object.hasOwn(obj,k)?obj[k]:undefined;
 const validId=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(s)&&!['__proto__','constructor','prototype'].includes(s);
@@ -31,7 +32,7 @@ export function parseCheckoutRequest(input){
 export function validateApprovedQuote(state,quoteId,revision,now,{allowExpired=false}={}){
  checkoutReady(state);
  const q=own(state.checkoutQuotes,id(quoteId)),d=own(state.business.deals,q?.dealId);
- if(!ms(now)||!q||q.id!==quoteId||q.revision!==revision||q.status!=='approved'||q.currency!=='INR'||!ms(q.amountPaise)||q.amountPaise<100||!validMilestones(q.milestones)||!ms(q.approvedAt)||!ms(q.expiresAt)||q.expiresAt<=q.approvedAt||q.approvedAt>now||(!allowExpired&&q.expiresAt<=now)||![q.customerId,q.leadReference,q.catalogVersion,q.contractVersion,q.termsVersion,q.scopeVersion,q.approvedBy].every(validId)||
+ if(!ms(now)||!q||q.id!==quoteId||q.revision!==revision||q.status!=='approved'||!validCommercialSnapshot(q)||q.currency!=='INR'||!ms(q.amountPaise)||q.amountPaise<100||!validMilestones(q.milestones)||!ms(q.approvedAt)||!ms(q.expiresAt)||q.expiresAt<=q.approvedAt||q.approvedAt>now||(!allowExpired&&q.expiresAt<=now)||![q.customerId,q.leadReference,q.catalogVersion,q.contractVersion,q.termsVersion,q.scopeVersion,q.approvedBy].every(validId)||
   !['partner','none'].includes(q.attribution)||!Number.isInteger(q.commissionBps)||q.commissionBps<0||q.commissionBps>10000||
   !['proportional_net_v1','manual_review_v1'].includes(q.commissionRefundPolicy)||
   (q.attribution==='partner'&&(!validId(q.partnerId)||!validId(q.dealId)||q.commissionBps<=0||!d||d.partnerId!==q.partnerId||!Object.values(state.members||{}).some(m=>m.active===true&&m.partnerId===q.partnerId)))||
@@ -39,7 +40,7 @@ export function validateApprovedQuote(state,quoteId,revision,now,{allowExpired=f
  return q;
 }
 function quoteSnapshot(q){
- return {quoteId:q.id,quoteRevision:q.revision,customerId:q.customerId,leadReference:q.leadReference,catalogVersion:q.catalogVersion,contractVersion:q.contractVersion,termsVersion:q.termsVersion,scopeVersion:q.scopeVersion,attribution:q.attribution,...(q.attribution==='partner'?{dealId:q.dealId,partnerId:q.partnerId}:{}),amountPaise:q.amountPaise,currency:q.currency,commissionBps:q.commissionBps,commissionRefundPolicy:q.commissionRefundPolicy,approvedBy:q.approvedBy,approvedAt:q.approvedAt,expiresAt:q.expiresAt,milestones:q.milestones.map(m=>({id:m.id,label:m.label}))};
+ return {quoteId:q.id,quoteRevision:q.revision,customerId:q.customerId,leadReference:q.leadReference,catalogVersion:q.catalogVersion,contractVersion:q.contractVersion,termsVersion:q.termsVersion,scopeVersion:q.scopeVersion,attribution:q.attribution,...(q.attribution==='partner'?{dealId:q.dealId,partnerId:q.partnerId}:{}),amountPaise:q.amountPaise,currency:q.currency,commissionBps:q.commissionBps,commissionRefundPolicy:q.commissionRefundPolicy,approvedBy:q.approvedBy,approvedAt:q.approvedAt,expiresAt:q.expiresAt,...(q.approvalSource?{approvalSource:q.approvalSource,commercialSnapshotDigest:q.commercialSnapshotDigest}:{}),milestones:q.milestones.map(m=>({id:m.id,label:m.label}))};
 }
 export const intentId=quoteId=>'quote_'+digest(id(quoteId)).slice(0,32);
 const receiptFor=key=>'dr_'+digest(key).slice(0,32); // <=40, no PII
