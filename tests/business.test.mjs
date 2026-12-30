@@ -33,3 +33,16 @@ test('revoked member cannot read or write; pagination and announcements',()=>{
  const page=businessView(s,p1,'announcements');assert.equal(page.items.length,50);assert.equal(businessView(s,p1,'announcements',page.nextCursor).items.length,2);
  s.members.one.active=false;err(()=>businessView(s,p1,'announcements'),'PARTNER_FORBIDDEN');
 });
+test('resource publication and private verified referral attribution',()=>{
+ let s=root();s.referralEvidence={E:{status:'verified',referrerId:'P1',inviteeId:'P2'}};
+ const resource={type:'publishResource',id:'RESOP',resourceId:'RES',category:'sales',title:'Sales material',content:'Verified material',active:true};
+ err(()=>businessCommand(s,p1,resource,1),'OPERATION_FORBIDDEN');
+ s=businessCommand(s,owner,resource,1);assert.equal(businessView(s,p1,'resources').items[0].title,'Sales material');
+ const referral={type:'attributeReferral',id:'R1',referrerId:'P1',inviteeId:'P2',evidenceId:'E'};
+ err(()=>businessCommand(s,owner,{...referral,inviteeId:'P1'},2),'SELF_REFERRAL_FORBIDDEN');
+ s=businessCommand(s,owner,referral,2);
+ assert.equal(businessView(s,p1,'rewards').partners[0].referrals,1);
+ assert.equal(businessView(s,p2,'rewards').partners[0].referrals,0);
+ assert.equal(businessView(s,p1,'rewards').policyConfigured,false);
+ err(()=>businessCommand(s,owner,{...referral,id:'R2'},3),'REFERRAL_ALREADY_ATTRIBUTED');
+});

@@ -12,6 +12,7 @@ const id=x=>validId(x)?x:fail(400,'INVALID_ID');
 const positive=x=>Number.isSafeInteger(x)&&x>0?x:fail(400,'INVALID_AMOUNT');
 const types={
   credit:['type','id','partnerId','evidenceId'],
+  creditBonus:['type','id','partnerId','evidenceId'],
   reserve:['type','id','partnerId','payoutId','amount'],
   settle:['type','id','partnerId','payoutId','evidenceId'],
   reject:['type','id','partnerId','payoutId']
@@ -71,7 +72,7 @@ export function executeFinance(state,actor,input) {
   const current=getLedger(state,c.partnerId);
   if(Buffer.byteLength(JSON.stringify(state))>2_000_000)fail(503,'FINANCE_CAPACITY_REACHED');
   const next=structuredClone(state);
-  next.paymentClaims??={};next.settlementClaims??={};
+  next.paymentClaims??={};next.settlementClaims??={};next.bonusClaims??={};
   // Return stored result only for the exact same, authenticated operation.
   const prior=own(current.operations,c.id);
   const requestFingerprint=JSON.stringify(c);
@@ -81,6 +82,8 @@ export function executeFinance(state,actor,input) {
   }
   let command={type:c.type,id:c.id,partnerId:c.partnerId};
   if(c.type==='reserve'){
+    const destination=own(state.payoutDestinations,c.partnerId);
+    if(!record(destination)||destination.status!=='verified'||destination.partnerId!==c.partnerId||!validId(destination.destinationId))fail(409,'PAYOUT_DESTINATION_NOT_VERIFIED');
     command={...command,payoutId:c.payoutId,amount:c.amount};
   }else if(c.type==='reject'){
     command={...command,payoutId:c.payoutId};
@@ -93,6 +96,12 @@ export function executeFinance(state,actor,input) {
     if(amount<=0)fail(409,'ZERO_COMMISSION');
     command={...command,verifiedPaymentId:evidence.paymentId,amount};
     next.paymentClaims[evidence.paymentId]={partnerId:c.partnerId,operationId:c.id};
+  }else if(c.type==='creditBonus'){
+    const evidence=own(state.bonusEvidence,c.evidenceId);
+    if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||!validId(evidence.bonusId)||evidence.bonusId.length>120||!Number.isSafeInteger(evidence.amountPaise)||evidence.amountPaise<=0||!['tier','referral','milestone'].includes(evidence.kind))fail(409,'BONUS_NOT_VERIFIED');
+    claim(next.bonusClaims,evidence.bonusId,c);
+    command={...command,type:'credit',verifiedPaymentId:'reward_'+evidence.bonusId,amount:evidence.amountPaise};
+    next.bonusClaims[evidence.bonusId]={partnerId:c.partnerId,operationId:c.id};
   }else if(c.type==='settle'){
     const evidence=own(state.settlementEvidence,c.evidenceId);
     const payout=own(current.payouts,c.payoutId);
@@ -106,6 +115,8 @@ export function executeFinance(state,actor,input) {
   try{
     const ledger=transition(current,command,authorized);
     ledger.operations[c.id].requestFingerprint=requestFingerprint;
+    if(c.type==='creditBonus')ledger.entries['credit_'+command.verifiedPaymentId].reward=true;
+    if(c.type==='reserve')ledger.payouts[c.payoutId].destinationId=state.payoutDestinations[c.partnerId].destinationId;
     next.ledgers[c.partnerId]=ledger;
   }catch(error){
     if(error instanceof FinanceError)throw error;

@@ -10,6 +10,7 @@ const fixture=()=>({
  schemaVersion:1,enabled:true,
  members:{partner1:{active:true,partnerId:'P1'},partner2:{active:true,partnerId:'P2'}},
  ledgers:{P1:ledger('P1'),P2:ledger('P2')},
+ payoutDestinations:{P1:{status:'verified',partnerId:'P1',destinationId:'D1'},P2:{status:'verified',partnerId:'P2',destinationId:'D2'}},
  paymentEvidence:{
   E1:{status:'verified',paymentId:'PAY1',partnerId:'P1',amountPaise:2500000,commissionBps:1000,currency:'INR'},
   E2:{status:'verified',paymentId:'PAY1',partnerId:'P2',amountPaise:2500000,commissionBps:1000,currency:'INR'}
@@ -107,3 +108,12 @@ test('revoked or invalid credentials never reach data adapter',async()=>{
  const handler=financeHandler({env,getProvider:()=>({verify:async()=>{throw Error('revoked')},read(){touched=true}})});
  const res=response();await handler(req,res);assert.equal(res.code,401);assert.equal(touched,false);
 });
+test('approved bonus is separately evidence-gated, globally unique and marked as reward',()=>{
+ const s=fixture();s.bonusEvidence={B1:{status:'verified',currency:'INR',partnerId:'P1',amountPaise:50000,bonusId:'BONUS',kind:'tier'},B2:{status:'verified',currency:'INR',partnerId:'P2',amountPaise:50000,bonusId:'BONUS',kind:'tier'}};
+ const c={type:'creditBonus',id:'BONUS_OP',partnerId:'P1',evidenceId:'B1'};
+ error(()=>executeFinance(s,partner,c),'OPERATION_FORBIDDEN');
+ const n=executeFinance(s,founder,c);assert.equal(viewFinance(n,partner,'P1').credits,50000);assert.equal(n.ledgers.P1.entries.credit_reward_BONUS.reward,true);
+ error(()=>executeFinance(n,founder,{...c,id:'BONUS2',partnerId:'P2',evidenceId:'B2'}),'EVIDENCE_ALREADY_USED');
+});
+
+test('payout reservation requires a verified server-owned destination',()=>{const s=executeFinance(fixture(),founder,credit);delete s.payoutDestinations.P1;error(()=>executeFinance(s,partner,reserve),'PAYOUT_DESTINATION_NOT_VERIFIED')});

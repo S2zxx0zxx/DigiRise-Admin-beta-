@@ -2,8 +2,8 @@
 const node=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e};
 const money=x=>Number.isSafeInteger(x)?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(x/100):'Unavailable';
 const stages={new:['contacted','lost'],contacted:['qualified','lost'],qualified:['proposal','lost'],proposal:['won','lost'],won:['archived'],lost:['archived'],archived:[]};
-const admin=[['overview','Founder Command Center','⌂'],['applications','Partner Applications','▤'],['partners','Partner Management','♙'],['deals','Deal Management','▦'],['clients','Client CRM','◉'],['payments','Payment Verification','₹'],['commission','Commission Management','◫'],['payouts','Payout Control Center','₹'],['catalog','Services & Commission Policies','▧'],['reports','Analytics & Reports','▥'],['announcements','Announcements & Communication','◌'],['audit','Audit Logs','≡'],['health','System Health','◎'],['profile','Settings','⚙']];
-const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['calculator','Calculator','▥'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
+const admin=[['overview','Founder Command Center','⌂'],['applications','Partner Applications','▤'],['partners','Partner Management','♙'],['deals','Deal Management','▦'],['clients','Client CRM','◉'],['payments','Payment Verification','₹'],['commission','Commission Management','◫'],['payouts','Payout Control Center','₹'],['rewards','Rewards & Referrals','☆'],['catalog','Services & Commission Policies','▧'],['reports','Analytics & Reports','▥'],['announcements','Announcements & Communication','◌'],['audit','Audit Logs','≡'],['health','System Health','◎'],['profile','Settings','⚙']];
+const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['rewards','Rewards','☆'],['calculator','Calculator','▥'],['resources','Resources','▧'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
 const label=s=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
 function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a positive decimal with at most two places.');const [a,b='']=x.split('.');const n=BigInt(a)*BigInt(scale)+BigInt(b.padEnd(2,'0'));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Amount too large.');return Number(n)}
 export async function mountWorkspace({auth,requestIdentity,exit,role}){
@@ -109,15 +109,24 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
     }else{
      const serviceId=field(form,'Service ID'),name=field(form,'Name'),price=field(form,'Price in INR'),rate=field(form,'Commission percentage'),enabled=field(form,'Active','select',[['yes','Active'],['no','Inactive']]);
      submit(form,'Save service',()=>({type:'upsertService',serviceId:serviceId.value,name:name.value,pricePaise:decimal(price.value),commissionBps:decimal(rate.value),active:enabled.value==='yes'}));b.append(form);
+     const rb=card('Partner resources'),rf=node('form','v3-form'),rid=field(rf,'Resource ID'),category=field(rf,'Category','select',[['sales','Sales materials'],['service','Service information'],['guidelines','Guidelines'],['onboarding','Onboarding']]),rt=field(rf,'Title'),rc=field(rf,'Content'),ra=field(rf,'Visibility','select',[['yes','Active'],['no','Inactive']]);
+     submit(rf,'Save resource',()=>({type:'publishResource',resourceId:rid.value,category:category.value,title:rt.value,content:rc.value,active:ra.value==='yes'}));rb.append(rf);
     }
    }else if(key==='payments'){
-    const d=await list('payments');if(!still())return;heading(title,'Only server-reconciled payment evidence is displayed.');showList('payments','Evidence',d,['Payment ID','Partner','Amount','Status'],x=>[x.paymentId,x.partnerId,money(x.amountPaise),label(x.status)]);
+    const d=await list('payments');if(!still())return;heading(title,'Only server-reconciled payment evidence is displayed.');showList('payments','Evidence',d,['Payment ID','Partner','Amount','Status','Action'],x=>{const op=crypto.randomUUID();return [x.paymentId,x.partnerId,money(x.amountPaise),label(x.status),x.status==='verified'?action('Credit verified payment',()=>api('finance',{body:{type:'credit',id:op,partnerId:x.partnerId,evidenceId:x.id}})):'No verified credit']});
    }else if(key==='payouts'||key==='wallet'||key==='commission'){
     const d=key==='payouts'?await list('payouts'):null;
     const f=role==='partner'?await api('finance',{partnerId:overview.partnerId}):null;
     if(!still())return;heading(title,'Verified ledger values, INR. Payout transfer requires independently verified beneficiary and bank evidence.');
     if(f)stat([['Credits',money(f.credits)],['Settled',money(f.debits)],['Reserved',money(f.reserved)],['Available',money(f.available)]]);
     if(d)showList('payouts','Payouts',d,['Partner','Payout','Amount','Status'],x=>[x.partnerId,x.payoutId,money(x.amountPaise),label(x.status)]);
+    if(key==='payouts'&&role==='partner'){
+     const destination=await api('business',{view:'destination'});if(!still())return;
+     const b=card('Request payout');if(!destination.verified){b.append(node('p','','A verified payout destination is required. Contact authorized support for verification.'));return}
+     b.append(node('p','','Verified destination: '+(destination.maskedLabel||'Confirmed')));const form=node('form','v3-form'),amount=field(form,'Amount in INR');const btn=node('button','v3-primary','Reserve payout');btn.type='submit';form.append(btn);b.append(form);let op,old;
+     form.onsubmit=async event=>{event.preventDefault();if(btn.disabled)return;btn.disabled=true;try{const value=decimal(amount.value);if(old!==value){old=value;op=crypto.randomUUID()}await api('finance',{body:{type:'reserve',id:op,partnerId:overview.partnerId,payoutId:op,amount:value}});await navigate(active)}catch{message('Reservation not completed. Verify available balance and retry.')}finally{btn.disabled=false}};
+    }
+
     if(key==='commission'&&role==='founder'){
      const partners=await list('partners');if(!still())return;
      const b=card('Partner ledger'),form=node('form','v3-form');if(!partners.items.length){b.append(node('p','','No partner ledgers configured.'));return}
@@ -131,6 +140,16 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      showList('inbox','Notifications',d,['Deal','Stage','Status'],x=>{const op=crypto.randomUUID();return [x.dealId,label(x.stage),x.read?'Read':action('Mark read',()=>api('business',{body:{type:'readNotification',id:op,notificationId:x.id}}))]});
      const notices=await list('announcements');if(still())showList('announcements','Announcements',notices,['Title','Message'],x=>[x.title,x.message]);
     }
+   }else if(key==='rewards'){
+    const d=await api('business',{view:'rewards'});if(!still())return;heading(title,'Only verified collection milestones and approved bonus ledger entries are counted.');
+    const b=card('Verified progression');table(b,['Partner','Verified deals','Tier','Referrals','Approved bonus'],d.partners.map(x=>[x.partnerId,x.verifiedDeals,x.tier||'Not configured',x.referrals,money(x.approvedBonusPaise)]));
+    if(d.policyConfigured){const t=card('Tier policy');table(t,['Tier','Verified deals','Bonus'],d.tiers.map(x=>[x.name,x.minDeals,money(x.bonusPaise)]))}else message('Reward policy is not configured; no bonus is inferred.');
+    if(role==='founder'){
+     const b=card('Verified referral attribution'),form=node('form','v3-form'),referrer=field(form,'Referrer partner ID'),invitee=field(form,'Invitee partner ID'),evidence=field(form,'Verified evidence ID');
+     submit(form,'Record verified referral',()=>({type:'attributeReferral',referrerId:referrer.value,inviteeId:invitee.value,evidenceId:evidence.value}));b.append(form);
+    }
+   }else if(key==='resources'){
+    const d=await list('resources');if(!still())return;heading(title,'Founder-published sales materials, service information and onboarding guidelines.');showList('resources','Materials',d,['Category','Title','Material'],x=>[label(x.category),x.title,x.content]);
    }else if(key==='audit'){
     const d=await list('audit');if(!still())return;heading(title,'Recorded successful business operations.');showList('audit','Audit events',d,['Action','Role','Target','Time'],x=>[label(x.action),x.role,x.target,new Date(x.createdAt).toLocaleString()]);
    }else if(key==='health'){
