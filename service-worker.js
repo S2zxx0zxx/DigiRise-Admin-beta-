@@ -1,10 +1,14 @@
-const DIGIRISE_CACHE_VERSION = 'digirise-v3';
+const DIGIRISE_CACHE_VERSION = 'digirise-nexto-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/partner.html',
   '/admin.html',
   '/css/shared.css',
+  '/css/nexto-premium.css',
+  '/css/foundation.css',
+  '/css/enhancements.css',
+  '/css/gemini-mesh.css',
   '/css/index.css',
   '/css/partner.css',
   '/css/admin.css',
