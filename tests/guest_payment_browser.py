@@ -44,7 +44,10 @@ with tempfile.TemporaryDirectory() as d:
                 payment_cookie=next(c for c in ctx.cookies() if c["name"]=="__Host-digirise_payment")
                 assert payment_cookie["secure"] and payment_cookie["httpOnly"] and payment_cookie["sameSite"]=="Strict"
                 page.get_by_role("button",name="Open Razorpay test checkout").click()
-                page.wait_for_function("window.fixtureCheckout?.opened===true")
+                for _ in range(150):
+                    if page.evaluate("() => window.fixtureCheckout?.opened===true"): break
+                    time.sleep(.1)
+                else: raise AssertionError("Expected synthetic hosted widget to open")
                 assert len(sdk_calls)==1 and page.evaluate("fixtureCheckout.options.key==='rzp_test_fixture' && !('prefill' in fixtureCheckout.options) && !('callback_url' in fixtureCheckout.options)")
                 assert page.evaluate("fixtureCheckout.options.order_id")==f"order_TEST{n}"
                 assert page.evaluate("fixtureCheckout.options.amount")==n*10000
