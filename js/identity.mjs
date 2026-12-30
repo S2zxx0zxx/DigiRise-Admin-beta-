@@ -1,4 +1,5 @@
 // Identity candidate is intentionally disabled until the server returns verified staging configuration.
+import {mountWorkspace} from './secure-workspace.mjs';
 const el=id=>document.getElementById(id);
 const form=el('identity-form'),status=el('status'),actions=el('actions');
 let auth, sdk, screen, mode='partner', resolver, secret, busy=false, resetCode;
@@ -64,9 +65,11 @@ async function afterLogin(){
  const value=await request();
  if(mode==='founder'){
   if(value.role!=='founder'){await sdk.signOut(auth);render('access-denied');return}
+  if(await mountWorkspace({auth,requestIdentity:request,role:'founder',exit:async()=>{await sdk.signOut(auth);loginScreen('founder')}}))return;
   render('founder-applications');await refreshQueue();return;
  }
  if(value.role==='founder'){await sdk.signOut(auth);render('access-denied');return}
+ if(value.role==='partner'&&await mountWorkspace({auth,requestIdentity:request,role:'partner',exit:async()=>{await sdk.signOut(auth);loginScreen('partner')}}))return;
  if(!value.application&&value.role==='applicant'){render('apply');return}
  render('application-status');
  const a=value.application;

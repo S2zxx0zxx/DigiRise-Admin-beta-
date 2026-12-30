@@ -62,6 +62,18 @@ export function businessView(state,actor,view,cursor){
  }
  if(view==='announcements')return paginate(Object.values(b.announcements||{}),cursor);
  if(view==='inbox'){if(scope.founder)fail(403,'ROLE_FORBIDDEN');return paginate(Object.values(b.notifications||{}).filter(n=>n.partnerId===scope.partnerId),cursor)}
+ if(view==='partners'){
+  if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
+  return paginate(Object.values(state.members||{}).map(m=>({id:m.partnerId,active:m.active===true,createdAt:0})),cursor);
+ }
+ if(view==='payments'){
+  if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
+  return paginate(Object.entries(state.paymentEvidence||{}).map(([evidenceId,e])=>({id:evidenceId,partnerId:e.partnerId,paymentId:e.paymentId,status:e.status,amountPaise:e.amountPaise,commissionBps:e.commissionBps,createdAt:e.createdAt||0})),cursor);
+ }
+ if(view==='payouts'){
+  const ledgers=Object.values(state.ledgers||{}).filter(l=>scope.founder||l.partnerId===scope.partnerId);
+  return paginate(ledgers.flatMap(l=>Object.entries(l.payouts||{}).map(([payoutId,p])=>({id:createHash('sha256').update(JSON.stringify([l.partnerId,payoutId])).digest('hex'),payoutId,partnerId:l.partnerId,amountPaise:p.amount,status:p.status,createdAt:p.createdAt||0}))),cursor);
+ }
  if(view==='audit'){if(!scope.founder)fail(403,'ROLE_FORBIDDEN');return paginate(Object.values(b.audit||{}),cursor)}
  if(view==='overview'){
   const counts=Object.fromEntries(stages.map(s=>[s,deals.filter(d=>d.stage===s).length]));

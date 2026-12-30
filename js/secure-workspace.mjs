@@ -1,0 +1,144 @@
+// Authenticated candidate workspace; never talks to legacy browser database paths.
+const node=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e};
+const money=x=>Number.isSafeInteger(x)?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(x/100):'Unavailable';
+const stages={new:['contacted','lost'],contacted:['qualified','lost'],qualified:['proposal','lost'],proposal:['won','lost'],won:['archived'],lost:['archived'],archived:[]};
+const admin=[['overview','Founder Command Center','⌂'],['applications','Partner Applications','▤'],['partners','Partner Management','♙'],['deals','Deal Management','▦'],['clients','Client CRM','◉'],['payments','Payment Verification','₹'],['commission','Commission Management','◫'],['payouts','Payout Control Center','₹'],['catalog','Services & Commission Policies','▧'],['reports','Analytics & Reports','▥'],['announcements','Announcements & Communication','◌'],['audit','Audit Logs','≡'],['health','System Health','◎'],['profile','Settings','⚙']];
+const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['calculator','Calculator','▥'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
+const label=s=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
+function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a positive decimal with at most two places.');const [a,b='']=x.split('.');const n=BigInt(a)*BigInt(scale)+BigInt(b.padEnd(2,'0'));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Amount too large.');return Number(n)}
+export async function mountWorkspace({auth,requestIdentity,exit,role}){
+ const root=document.getElementById('secure-workspace');
+ if(!auth?.currentUser||!root)return false;
+ let overview;
+ const cache=new Map();
+ async function api(path,{view,cursor,partnerId,body}={}){
+  if(!auth.currentUser)throw Error('Session expired');
+  const q=new URLSearchParams();if(view)q.set('view',view);if(cursor)q.set('cursor',cursor);if(partnerId)q.set('partnerId',partnerId);
+  const key=path+'?'+q.toString(),cached=cache.get(key);
+  if(!body&&cached&&Date.now()-cached.time<15_000)return cached.data;
+  const token=await auth.currentUser.getIdToken();
+  const r=await fetch('/api/'+key,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
+  const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Service unavailable'),{status:r.status});
+  if(body)cache.clear();else cache.set(key,{data,time:Date.now()});return data;
+ }
+ try{overview=await api('business',{view:'overview'});if(overview.role!==role)return false}catch{return false}
+ const items=role==='founder'?admin:partner;
+ root.replaceChildren();root.hidden=false;document.getElementById('identity-shell').hidden=true;
+ const sidebar=node('nav','v3-sidebar');sidebar.setAttribute('aria-label','Workspace navigation');
+ const brand=node('div','v3-brand','DigiRise');brand.append(node('small','',role==='founder'?'Founder workspace':'Partner workspace'));sidebar.append(brand);
+ const main=node('main','v3-main'),header=node('header','v3-header'),group=node('div','v3-header-group'),content=node('section','v3-content');
+ const menu=node('button','v3-mobile-menu','☰');menu.setAttribute('aria-label','Open navigation');menu.onclick=()=>root.classList.toggle('v3-open');
+ const current=node('strong','','Workspace'),right=node('div','v3-header-group'),theme=node('button','','Theme'),logout=node('button','','Sign out');
+ theme.onclick=()=>{const html=document.documentElement;html.dataset.theme=html.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('digirise-theme',html.dataset.theme)}catch{}};
+ logout.onclick=async()=>{cache.clear();root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit()};
+ group.append(menu,current);right.append(theme,logout);header.append(group,right);main.append(header,content);
+ const backdrop=node('button','v3-backdrop');backdrop.setAttribute('aria-label','Close navigation');backdrop.onclick=()=>root.classList.remove('v3-open');
+ root.append(backdrop,sidebar,main);let active='overview',seq=0;
+ const nav=new Map();
+ for(const [key,title,icon] of items){const b=node('button','v3-nav');b.setAttribute('aria-label',title);b.append(node('span','v3-symbol',icon),node('span','v3-label',title));b.onclick=()=>navigate(key);sidebar.append(b);nav.set(key,b)}
+ const collapse=node('button','v3-collapse','‹');collapse.setAttribute('aria-label','Toggle sidebar');collapse.onclick=()=>root.classList.toggle('v3-collapsed');sidebar.append(collapse);
+ const heading=(title,desc)=>{content.append(node('h1','',title));if(desc)content.append(node('p','',desc))};
+ const card=(title)=>{const box=node('section','v3-card');if(title)box.append(node('h2','',title));content.append(box);return box};
+ const message=x=>content.append(node('div','v3-status',x));
+ const stat=(rows)=>{const grid=node('div','v3-stats');for(const [k,v] of rows){const box=node('div','v3-stat');box.append(node('span','',k),node('strong','',v));grid.append(box)}content.append(grid)};
+ function table(box,heads,rows){
+  if(!rows.length){box.append(node('p','v3-empty','No records found.'));return}
+  const scroll=node('div','v3-scroll'),t=node('table','v3-table'),thead=node('thead'),tr=node('tr');
+  for(const h of heads)tr.append(node('th','',h));thead.append(tr);t.append(thead);
+  const tbody=node('tbody');for(const row of rows){const tr=node('tr');for(const value of row){const td=node('td');if(value instanceof Node)td.append(value);else td.textContent=String(value??'—');tr.append(td)}tbody.append(tr)}t.append(tbody);scroll.append(t);box.append(scroll);
+ }
+ function action(title,fn){const b=node('button','',title);b.onclick=async()=>{b.disabled=true;try{await fn();await navigate(active)}catch(e){message(e.status===403?'Recent authorized sign-in required.':'Request failed. Retry the same unchanged action.')}finally{b.disabled=false}};return b}
+ function field(form,title,type='text',options){
+  const l=node('label','',title),input=node(options?'select':'input');if(options){for(const [value,name] of options){const o=node('option','',name);o.value=value;input.append(o)}}else input.type=type;
+  input.required=true;l.append(input);form.append(l);return input;
+ }
+ function submit(form,caption,fn){
+  const b=node('button','v3-primary',caption);b.type='submit';form.append(b);
+  let operationId,previous;
+  form.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;
+   try{const data=fn();const fingerprint=JSON.stringify(data);if(previous!==fingerprint){previous=fingerprint;operationId=crypto.randomUUID()}await api('business',{body:{...data,id:operationId}});await navigate(active)}
+   catch(error){message(error.message?.startsWith('Use a positive')?error.message:'Request not completed. Verify details and retry.')}
+   finally{b.disabled=false}
+  };
+ }
+ async function list(view){return api('business',{view})}
+ function nextPage(box,data,view,render){
+  if(!data.nextCursor)return;
+  const next=node('button','','Next page');next.onclick=async()=>{next.disabled=true;try{const page=await api('business',{view,cursor:data.nextCursor});box.replaceChildren();render(box,page);nextPage(box,page,view,render)}catch{message('Unable to load next page.');next.disabled=false}};box.append(next)
+ }
+ const showList=(view,title,data,heads,rows)=>{const b=card(title);const render=(box,page)=>table(box,heads,page.items.map(rows));render(b,data);nextPage(b,data,view,render)};
+ async function navigate(key){
+  active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of nav)b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
+  const still=()=>version===seq&&!root.hidden;
+  try{
+   const title=current.textContent;
+   if(key==='overview'||key==='reports'){
+    const d=await api('business',{view:'overview'});if(!still())return;heading(title,'Current recorded activity. Deal stages do not represent collected revenue.');
+    stat([['Total deals',d.dealCount],['Qualified',d.dealCounts.qualified],['Proposal',d.dealCounts.proposal],['Won deals',d.dealCounts.won]]);
+    if(d.finance)stat([['Available commission',money(d.finance.available)],['Reserved',money(d.finance.reserved)],['Settled',money(d.finance.debits)]]);
+    const b=card('Pipeline');table(b,['Stage','Deals'],Object.entries(d.dealCounts).map(([k,v])=>[label(k),v]));
+   }else if(key==='applications'){
+    const d=await requestIdentity('applications');if(!still())return;heading(title,'Approval requires separate verified account provisioning.');
+    const b=card('Pending applications');table(b,['Name','Submitted','Action'],d.applications.map(a=>[a.name,new Date(a.submittedAt).toLocaleDateString(),(()=>{const controls=node('div');controls.append(action('Approve for provisioning',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'approve'})),action('Reject',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'reject'})));return controls})()]));
+   }else if(key==='partners'){
+    const d=await list('partners');if(!still())return;heading(title,'Server-verified partner membership.');showList('partners','Membership',d,['Partner ID','Access'],p=>[p.id,p.active?'Active':'Inactive']);
+   }else if(key==='deals'||key==='history'){
+    const d=await list('deals');if(!still())return;heading(title,'Server-side deal pipeline and recorded history.');
+    const rows=x=>{
+     const cells=[x.name,x.serviceName,label(x.stage),money(x.quotedPricePaise)];
+     if(role==='founder'){
+      const controls=node('div');for(const stage of stages[x.stage]||[]){const operationId=crypto.randomUUID();controls.append(action(label(stage),()=>api('business',{body:{type:'stageDeal',id:operationId,dealId:x.id,stage}})))}cells.push(controls);
+     }return cells;
+    };showList('deals','Deals',d,['Client','Service','Stage','Quoted price',...(role==='founder'?['Next action']:[])],rows);
+   }else if(key==='new'){
+    const d=await list('catalog');if(!still())return;heading(title,'Submit a lead with authorized contact details. No commission is credited until collection is verified.');
+    const b=card('Deal details'),form=node('form','v3-form');
+    if(!d.items.length){b.append(node('p','','No active services are configured.'));return}
+    const name=field(form,'Client name'),contact=field(form,'Client email or phone'),service=field(form,'Service','select',d.items.map(x=>[x.id,x.name+' · '+money(x.pricePaise)])),consent=field(form,'I have permission to share these contact details','checkbox');
+    submit(form,'Submit deal',()=>({type:'submitDeal',name:name.value,contact:contact.value,serviceId:service.value,consent:consent.checked}));b.append(form);
+   }else if(key==='clients'){
+    const d=await list('clients');if(!still())return;heading(title,'Clients derived from authorized deal records.');showList('clients','Clients',d,['Name','Contact','Deals'],x=>[x.name,x.contact,x.dealCount]);
+   }else if(key==='catalog'||key==='calculator'){
+    const d=await list('catalog');if(!still())return;heading(title,key==='calculator'?'Estimate based on current server catalog policy; not earned commission.':'Manage service pricing and commission policy.');
+    showList('catalog','Services',d,['Service','Price','Rate'],x=>[x.name,money(x.pricePaise),x.commissionBps/100+'%']);
+    const b=card(key==='calculator'?'Commission estimate':'Create or update service'),form=node('form','v3-form');
+    if(key==='calculator'){
+     if(!d.items.length){b.append(node('p','','No active services.'));return}
+     const choice=field(form,'Service','select',d.items.map(x=>[x.id,x.name])),output=node('strong');
+     const update=()=>{const x=d.items.find(s=>s.id===choice.value);output.textContent=money(Number((BigInt(x.pricePaise)*BigInt(x.commissionBps)+5000n)/10000n))};choice.onchange=update;form.append(output);update();b.append(form);
+    }else{
+     const serviceId=field(form,'Service ID'),name=field(form,'Name'),price=field(form,'Price in INR'),rate=field(form,'Commission percentage'),enabled=field(form,'Active','select',[['yes','Active'],['no','Inactive']]);
+     submit(form,'Save service',()=>({type:'upsertService',serviceId:serviceId.value,name:name.value,pricePaise:decimal(price.value),commissionBps:decimal(rate.value),active:enabled.value==='yes'}));b.append(form);
+    }
+   }else if(key==='payments'){
+    const d=await list('payments');if(!still())return;heading(title,'Only server-reconciled payment evidence is displayed.');showList('payments','Evidence',d,['Payment ID','Partner','Amount','Status'],x=>[x.paymentId,x.partnerId,money(x.amountPaise),label(x.status)]);
+   }else if(key==='payouts'||key==='wallet'||key==='commission'){
+    const d=key==='payouts'?await list('payouts'):null;
+    const f=role==='partner'?await api('finance',{partnerId:overview.partnerId}):null;
+    if(!still())return;heading(title,'Verified ledger values, INR. Payout transfer requires independently verified beneficiary and bank evidence.');
+    if(f)stat([['Credits',money(f.credits)],['Settled',money(f.debits)],['Reserved',money(f.reserved)],['Available',money(f.available)]]);
+    if(d)showList('payouts','Payouts',d,['Partner','Payout','Amount','Status'],x=>[x.partnerId,x.payoutId,money(x.amountPaise),label(x.status)]);
+    if(key==='commission'&&role==='founder'){
+     const partners=await list('partners');if(!still())return;
+     const b=card('Partner ledger'),form=node('form','v3-form');if(!partners.items.length){b.append(node('p','','No partner ledgers configured.'));return}
+     const pick=field(form,'Partner','select',partners.items.map(x=>[x.id,x.id])),output=node('p');const btn=node('button','v3-primary','Load ledger');btn.type='submit';form.append(btn,output);b.append(form);form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;try{const v=await api('finance',{partnerId:pick.value});output.textContent='Credits: '+money(v.credits)+' · Available: '+money(v.available)+' · Reserved: '+money(v.reserved)}catch{output.textContent='Ledger unavailable.'}finally{btn.disabled=false}};
+    }
+   }else if(key==='announcements'||key==='inbox'){
+    const d=await list(key==='inbox'?'inbox':'announcements');if(!still())return;heading(title,'Private workspace communication.');
+    if(key==='announcements'){
+     showList('announcements','Announcements',d,['Title','Message'],x=>[x.title,x.message]);const b=card('New announcement'),form=node('form','v3-form'),t=field(form,'Title'),m=field(form,'Message');submit(form,'Publish announcement',()=>({type:'announce',title:t.value,message:m.value}));b.append(form);
+    }else {
+     showList('inbox','Notifications',d,['Deal','Stage','Status'],x=>{const op=crypto.randomUUID();return [x.dealId,label(x.stage),x.read?'Read':action('Mark read',()=>api('business',{body:{type:'readNotification',id:op,notificationId:x.id}}))]});
+     const notices=await list('announcements');if(still())showList('announcements','Announcements',notices,['Title','Message'],x=>[x.title,x.message]);
+    }
+   }else if(key==='audit'){
+    const d=await list('audit');if(!still())return;heading(title,'Recorded successful business operations.');showList('audit','Audit events',d,['Action','Role','Target','Time'],x=>[label(x.action),x.role,x.target,new Date(x.createdAt).toLocaleString()]);
+   }else if(key==='health'){
+    await api('business',{view:'overview'});if(!still())return;heading(title,'Current authenticated API connectivity, not historical uptime.');stat([['Business API','Reachable']]);message('Full infrastructure observability is not connected.');
+   }else if(key==='profile'){
+    heading(title,'Verified identity and session.');const b=card('Account');b.append(node('p','',auth.currentUser.email||'Verified account'),node('p','','Role: '+role),node('p','','Sign out to end this in-memory session.'));
+   }
+  }catch(e){if(still()){heading(current.textContent);message(e.status===401?'Session expired. Sign out and sign in again.':'This data service is not available. No placeholder values are displayed.')}}
+ }
+ await navigate('overview');return true;
+}
