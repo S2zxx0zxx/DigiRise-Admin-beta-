@@ -3,6 +3,7 @@ import {cert,getApps,initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {getDatabase} from 'firebase-admin/database';
 import {FinanceError,executeFinance,viewFinance} from './finance.mjs';
+import {atomic} from './atomic.mjs';
 
 const NAME='digirise-os-v3';
 export function serverApp(){
@@ -26,18 +27,9 @@ export function provider(){
       return viewFinance((await ref.get()).val(),actor,partnerId);
     },
     async write(actor,command){
-      // All credits, payout reservations and global evidence claims commit together.
-      // RTDB may invoke this reducer repeatedly; no effects inside it.
-      // Explicitly prime the local cache; an initial null is not an empty ledger.
-      await ref.get();
-      let rejected;
-      const result=await ref.transaction(current=>{
-        rejected=undefined;
-        try{return executeFinance(current,actor,command)}
-        catch(error){rejected=error;return undefined}
-      },undefined,false);
-      if(!result.committed)throw rejected||new FinanceError(409,'TRANSACTION_ABORTED');
-      return viewFinance(result.snapshot.val(),actor,command.partnerId);
+      // All ledger/evidence claims commit atomically; shared helper handles cold-cache retries.
+      const state=await atomic(ref,current=>executeFinance(current,actor,command));
+      return viewFinance(state,actor,command.partnerId);
     }
   };
 }

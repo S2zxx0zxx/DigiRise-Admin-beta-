@@ -70,6 +70,7 @@ export function executeFinance(state,actor,input) {
   const c=parseCommand(input);
   const authorized=authorize(state,actor,c.partnerId,c.type);
   const current=getLedger(state,c.partnerId);
+  if(c.type!=='reject'&&own(state.financeHolds,c.partnerId)?.active===true)fail(409,'REVERSAL_REVIEW_REQUIRED');
   if(Buffer.byteLength(JSON.stringify(state))>2_000_000)fail(503,'FINANCE_CAPACITY_REACHED');
   const next=structuredClone(state);
   next.paymentClaims??={};next.settlementClaims??={};next.bonusClaims??={};
