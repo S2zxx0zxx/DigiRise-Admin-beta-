@@ -73,7 +73,7 @@ async function afterLogin(){
  if(!value.application&&value.role==='applicant'){render('apply');return}
  render('application-status');
  const a=value.application;
- if(a)message(({pending:'Application pending founder review.',approved_pending_provisioning:'Approved. Secure workspace provisioning is pending.',rejected:'Application was not approved.'})[a.status]||'Contact authorized support for your application status.');
+ if(a)message(({pending:'Application pending founder review.',approved_pending_provisioning:'Approved. Secure workspace provisioning is pending.',rejected:'Application was not approved.',provisioned:'Verified account provisioned. Sign in again to access the workspace.'})[a.status]||'Contact authorized support for your application status.');
  else message('Your partner account is verified. The secure partner workspace is not yet connected.');
 }
 async function refreshQueue(){

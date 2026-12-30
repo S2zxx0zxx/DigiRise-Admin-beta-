@@ -31,7 +31,7 @@ export function applicationQueue(state,actor){
  if(actor.role!=='founder')fail(403,'ROLE_FORBIDDEN');
  const pending=Object.entries(state.applications||{}).filter(([,a])=>a.status==='pending')
  .sort((a,b)=>a[1].submittedAt-b[1].submittedAt).slice(0,50);
- return {applications:pending.map(([uid,a])=>({uid,name:a.name,status:a.status,submittedAt:a.submittedAt}))};
+ return {applications:pending.map(([uid,a])=>({uid,name:a.name,status:a.status,submittedAt:a.submittedAt})),provisioning:Object.entries(state.applications||{}).filter(([,a])=>a.status==='approved_pending_provisioning').slice(0,50).map(([uid,a])=>({uid,name:a.name,status:a.status,submittedAt:a.submittedAt}))};
 }
 export function applyIdentity(state,actor,input,timestamp){
  ready(state);

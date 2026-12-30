@@ -80,6 +80,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
    }else if(key==='applications'){
     const d=await requestIdentity('applications');if(!still())return;heading(title,'Approval requires separate verified account provisioning.');
     const b=card('Pending applications');table(b,['Name','Submitted','Action'],d.applications.map(a=>[a.name,new Date(a.submittedAt).toLocaleDateString(),(()=>{const controls=node('div');controls.append(action('Approve for provisioning',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'approve'})),action('Reject',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'reject'})));return controls})()]));
+    const ready=card('Approved — awaiting provisioning');table(ready,['Name','Action'],(d.provisioning||[]).map(a=>[a.name,action('Provision verified account',()=>api('provision',{body:{uid:a.uid}}))]));
    }else if(key==='partners'){
     const d=await list('partners');if(!still())return;heading(title,'Server-verified partner membership.');showList('partners','Membership',d,['Partner ID','Access'],p=>[p.id,p.active?'Active':'Inactive']);
    }else if(key==='deals'||key==='history'){
