@@ -1,17 +1,10 @@
-const DIGIRISE_CACHE_VERSION = 'digirise-v3';
+const DIGIRISE_CACHE_VERSION = 'digirise-v4-nexto';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/partner.html',
-  '/admin.html',
-  '/css/shared.css',
-  '/css/index.css',
-  '/css/partner.css',
-  '/css/admin.css',
-  '/css/digirise-nextgen.css',
-  '/favicon.svg',
-  '/manifest.json'
-];
+  './index.html','./partner.html','./admin.html','./css/shared.css',
+  './css/foundation.css','./css/index.css','./css/partner.css','./css/admin.css',
+  './css/enhancements.css','./css/digirise-nextgen.css','./css/nexto-premium.css',
+  './js/theme-init.js','./favicon.svg','./manifest.json'
+].map(path => new URL(path, self.registration.scope).href);
 
 self.addEventListener('install', function(event) {
   event.waitUntil(
@@ -29,7 +22,7 @@ self.addEventListener('activate', function(event) {
     caches.keys().then(function(keys) {
       return Promise.all(
         keys.filter(function(key) {
-          return key !== DIGIRISE_CACHE_VERSION;
+          return key.startsWith('digirise-') && key !== DIGIRISE_CACHE_VERSION;
         }).map(function(key) {
           return caches.delete(key);
         })

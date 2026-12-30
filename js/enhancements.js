@@ -272,7 +272,7 @@
 
   // Kick everything off on DOMContentLoaded
   document.addEventListener('DOMContentLoaded', () => {
-    injectGeminiMesh();
+    // Nexto Premium retires the animated decorative mesh.
     initHomepageLiveStats();
     initCardTilt();
     initPwaModal();
