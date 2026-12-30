@@ -18,9 +18,10 @@ jobs:
           node-version: '22'
       - run: node tests/contract.mjs
       - run: node --test tests/*.test.mjs
+      - run: node --check js/identity.mjs
       - run: npm ci --ignore-scripts
       - run: npm audit --omit=dev --audit-level=high
-      - run: node -e "import('./server/firebase-finance.mjs')"
+      - run: node -e "Promise.all([import('./server/firebase-finance.mjs'),import('./server/firebase-identity.mjs')])"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -31,6 +32,7 @@ jobs:
           python -m http.server 8000 --bind 127.0.0.1 > /tmp/digirise-http.log 2>&1 &
           python tests/browser.py
           python tests/workspace.py
+          python tests/identity_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,7 +5,7 @@ import {getDatabase} from 'firebase-admin/database';
 import {FinanceError,executeFinance,viewFinance} from './finance.mjs';
 
 const NAME='digirise-os-v3';
-function app(){
+export function serverApp(){
   const existing=getApps().find(a=>a.name===NAME);
   if(existing)return existing;
   const projectId=process.env.DR_FIREBASE_PROJECT_ID;
@@ -17,7 +17,7 @@ function app(){
   return initializeApp({credential:cert(service),projectId,databaseURL},NAME);
 }
 export function provider(){
-  const firebase=app();
+  const firebase=serverApp();
   const ref=getDatabase(firebase).ref('v3Finance');
   return {
     verify:token=>getAuth(firebase).verifyIdToken(token,true),

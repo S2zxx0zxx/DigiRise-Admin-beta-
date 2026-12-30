@@ -31,6 +31,10 @@
     "v3Finance": {
       ".read": false,
       ".write": false
+    },
+    "v3Identity": {
+      ".read": false,
+      ".write": false
     }
   }
 }
