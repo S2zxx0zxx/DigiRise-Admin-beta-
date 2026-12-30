@@ -1,0 +1,28 @@
+# DR-OS-V3 finance candidate — release prerequisites
+
+## Safety state
+Preview and production must keep DR_OS_V3_FINANCE_ENABLED unset or 0 until controlled acceptance. No secrets belong in this repository. Existing browser-based auth, credentials, data and rules remain unchanged pending a migration; this API is not a replacement until the screens use it. Never set the new feature flag in production merely because the unit tests pass.
+
+## Provider configuration (server environment only)
+- DR_FIREBASE_PROJECT_ID, DR_FIREBASE_DATABASE_URL, DR_FIREBASE_SERVICE_ACCOUNT_JSON: matching dedicated Firebase project/service credential with only required Auth verification and database access. Store in hosting secret settings, not browser code.
+- DR_FOUNDER_UID: actual sole founder account, email verified, MFA enabled, custom claim role=founder.
+- Partner user: verified email and custom claim role=partner, linked by server-owned v3Finance/members/{uid} = {active:true,partnerId:...}. Anonymous users are denied.
+- DR_OS_V3_FINANCE_ENABLED: set to 1 only in an isolated staging project after prerequisites.
+- Firebase Admin verifyIdToken(token,true) checks revocation. Founder finance mutations also require MFA and authentication within five minutes. Use bearer ID tokens only; never store them manually in localStorage or query parameters.
+
+## Storage contract
+v3Finance root: schemaVersion:1, enabled:true, members, ledgers, paymentEvidence, settlementEvidence, paymentClaims, settlementClaims. This root is server-only; no public read/write. Each ledger is {partnerId,entries,payouts,operations}; migrate opening balances only from reconciled, traceable payment and payout records. All amounts integer INR paise. Missing root or ledger refuses writes rather than inventing an initial balance.
+
+Payment evidence: trusted verified record with currency INR, status verified, paymentId, partnerId, amountPaise, commissionBps. Settlement evidence: trusted verified record with currency INR, status verified, partnerId, payoutId, amountPaise, canonical reference. Evidence ingestion is deliberately not a browser/finance API feature. Independent verified payment/bank reconciliation and duplicate-provider-ID acceptance must precede activation. Never manufacture evidence or treat lead/deal stage as collection.
+
+API: GET /api/finance?partnerId=... returns authorized partner balance summary; POST accepts exact credit/reserve/settle/reject schemas documented in server/finance.mjs. Client must reuse operation ID only for an identical retry. All responses private no-store. The API never performs an external fund transfer and never treats a typed UTR as bank verification.
+
+## Cutover gate (all required)
+1. Freeze legacy financial mutations and snapshot/export authorized backup; independently reconcile each partner, deal, paid payout and opening balance, report inconsistencies, preserve source IDs and audit history.
+2. Create verified real identities and one-to-one mapping; enforce founder MFA, revocation and session management; test cross-partner authorization.
+3. Implement trusted payment and bank evidence ingestion, qualified payout process, rollback and immutable audit archive; no financial success based on simulated data.
+4. Configure isolated test Firebase project, emulator integration tests (rules, actual concurrent transaction and rollback), negative role paths, migration dry-run and record-by-record reconciliation.
+5. Implement expense/commission/payout UI controls for both portals behind the secure API; remove all legacy direct financial access and anonymous auth in the same deployment; test live authorized sign-in, sign-out and recovery.
+6. Enforce deny-by-default database rules after migration and frontend cutover, verify no legacy endpoint bypass. Stage and production deployments must have budget/rate limits, backup and alerts before enabling.
+7. Pilot storage is a single RTDB finance root to make uniqueness transactional. Track database bytes, latency and retry contention. Fail closed on oversize, and migrate before root snapshot size or contention becomes a cost/performance issue; do not claim high-scale performance.
+8. Run release gates against the exact locked plan and get owner-controlled acceptance of real transactions before production promotion. Rollback must not reopen anonymous financial writes.

@@ -27,6 +27,10 @@
     },
     "adminNotes": {
       ".read": "auth != null && auth.token.role === 'founder'"
+    },
+    "v3Finance": {
+      ".read": false,
+      ".write": false
     }
   }
 }
