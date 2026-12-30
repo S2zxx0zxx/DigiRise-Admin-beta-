@@ -86,7 +86,7 @@ test('rejected payout frees reservation; stale settle fails',()=>{
  error(()=>executeFinance(s,founder,settle),'LEDGER_CONFLICT');
 });
 function response(){return {headers:{},setHeader(k,v){this.headers[k]=v},status(s){this.code=s;return this},json(body){this.body=body;return this}}}
-const env={DR_OS_V3_FINANCE_ENABLED:'1',DR_FOUNDER_UID:'owner'};
+const env={DR_OS_V3_FINANCE_ENABLED:'1',DR_FOUNDER_UID:'owner',DR_FIREBASE_PROJECT_ID:'staging',DR_OS_V3_STAGING_PROJECT_ID:'staging'};
 const req={method:'GET',headers:{authorization:'Bearer fixture-token'},query:{partnerId:'P1'}};
 test('disabled endpoint never initializes adapter; no cache or provider leakage',async()=>{
  let initialized=false;

@@ -2,7 +2,13 @@
   "name": "digirise-partner-os",
   "version": "3.0.0",
   "private": true,
-  "engines": {"node": "22.x"},
-  "scripts": {"test": "node --test tests/*.test.mjs"},
-  "dependencies": {"firebase-admin": "14.7.0"}
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "14.7.0"
+  }
 }

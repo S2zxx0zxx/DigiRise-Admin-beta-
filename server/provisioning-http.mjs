@@ -1,10 +1,11 @@
+import {isolatedStaging} from './staging.mjs';
 import {FinanceError,principal} from './finance.mjs';
 export function provisioningHandler({getProvider,env=process.env,now=Date.now}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store, max-age=0');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Vary','Authorization');
   const reply=(status,data)=>res.status(status).json(data);
   try{
-   if(env.DR_OS_V3_PROVISION_ENABLED!=='1'||!env.DR_FOUNDER_UID||!env.DR_OS_V3_STAGING_PROJECT_ID||env.DR_OS_V3_STAGING_PROJECT_ID!==env.DR_FIREBASE_PROJECT_ID)throw new FinanceError(503,'PROVISIONING_NOT_ENABLED');
+   if(env.DR_OS_V3_PROVISION_ENABLED!=='1'||!env.DR_FOUNDER_UID||!isolatedStaging(env))throw new FinanceError(503,'PROVISIONING_NOT_ENABLED');
    if(req.method!=='POST'){res.setHeader('Allow','POST');throw new FinanceError(405,'METHOD_NOT_ALLOWED')}
    const bearer=req.headers?.authorization;
    if(typeof bearer!=='string'||bearer.length>8192||!/^Bearer [A-Za-z0-9._-]+$/.test(bearer))throw new FinanceError(401,'AUTH_REQUIRED');

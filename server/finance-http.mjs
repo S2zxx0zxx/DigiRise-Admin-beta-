@@ -1,3 +1,4 @@
+import {isolatedStaging} from './staging.mjs';
 import {FinanceError,parseCommand,principal} from './finance.mjs';
 export function financeHandler({getProvider,env=process.env,now=Date.now}){
   return async function(req,res){
@@ -8,7 +9,7 @@ export function financeHandler({getProvider,env=process.env,now=Date.now}){
     res.setHeader('Vary','Authorization');
     const respond=(status,body)=>res.status(status).json(body);
     try{
-      if(env.DR_OS_V3_FINANCE_ENABLED!=='1')throw new FinanceError(503,'FINANCE_NOT_ENABLED');
+      if(env.DR_OS_V3_FINANCE_ENABLED!=='1'||!isolatedStaging(env))throw new FinanceError(503,'FINANCE_NOT_ENABLED');
       if(!env.DR_FOUNDER_UID)throw new FinanceError(503,'FINANCE_NOT_CONFIGURED');
       if(!['GET','POST'].includes(req.method)){res.setHeader('Allow','GET, POST');throw new FinanceError(405,'METHOD_NOT_ALLOWED')}
       const auth=req.headers?.authorization;

@@ -33,6 +33,6 @@ test('disabled identity and public config only returns allowed fields',async()=>
  const provider=()=>{called=true;throw Error('must not run')};
  const req={method:'GET',query:{view:'config'},headers:{}};
  const disabled=identityHandler({env:{},getProvider:provider}),res=response();await disabled(req,res);assert.equal(res.code,503);
- const enabled=identityHandler({env:{DR_OS_V3_IDENTITY_ENABLED:'1',DR_FOUNDER_UID:'owner',DR_FIREBASE_PROJECT_ID:'test',DR_FIREBASE_WEB_CONFIG_JSON:JSON.stringify({projectId:'test',apiKey:'public',authDomain:'test.firebaseapp.com',appId:'test-app',private_key:'secret'})},getProvider:provider});
+ const enabled=identityHandler({env:{DR_OS_V3_IDENTITY_ENABLED:'1',DR_FOUNDER_UID:'owner',DR_FIREBASE_PROJECT_ID:'test',DR_OS_V3_STAGING_PROJECT_ID:'test',DR_FIREBASE_WEB_CONFIG_JSON:JSON.stringify({projectId:'test',apiKey:'public',authDomain:'test.firebaseapp.com',appId:'test-app',private_key:'secret'})},getProvider:provider});
  const r=response();await enabled(req,r);assert.equal(r.code,200);assert.equal(r.data.private_key,undefined);assert.equal(called,false);
 });

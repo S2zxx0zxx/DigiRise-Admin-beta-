@@ -15,7 +15,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - run: node tests/contract.mjs
       - run: node --test tests/*.test.mjs
       - run: node --check js/identity.mjs && node --check js/secure-workspace.mjs && node --check js/identity-pwa.mjs
@@ -46,11 +46,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - uses: actions/setup-java@v4
+          node-version: '24'
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - run: npm ci --ignore-scripts
       - run: npm ci --prefix tests/emulator --ignore-scripts
       - name: Firebase database emulator authorization and concurrency

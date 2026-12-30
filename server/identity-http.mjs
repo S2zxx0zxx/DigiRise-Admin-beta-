@@ -1,3 +1,4 @@
+import {isolatedStaging} from './staging.mjs';
 import {FinanceError} from './finance.mjs';
 import {identityActor,parseIdentityCommand} from './identity.mjs';
 export function identityHandler({getProvider,env=process.env,now=Date.now}){
@@ -5,7 +6,7 @@ export function identityHandler({getProvider,env=process.env,now=Date.now}){
   for(const [k,v] of Object.entries({'Cache-Control':'private, no-store, max-age=0','Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Vary':'Authorization'}))res.setHeader(k,v);
   const reply=(status,data)=>res.status(status).json(data);
   try{
-   if(env.DR_OS_V3_IDENTITY_ENABLED!=='1')throw new FinanceError(503,'IDENTITY_NOT_ENABLED');
+   if(env.DR_OS_V3_IDENTITY_ENABLED!=='1'||!isolatedStaging(env))throw new FinanceError(503,'IDENTITY_NOT_ENABLED');
    if(!env.DR_FOUNDER_UID||!env.DR_FIREBASE_PROJECT_ID)throw new FinanceError(503,'IDENTITY_NOT_CONFIGURED');
    if(!['GET','POST'].includes(req.method)){res.setHeader('Allow','GET, POST');throw new FinanceError(405,'METHOD_NOT_ALLOWED')}
    const bearer=req.headers?.authorization;

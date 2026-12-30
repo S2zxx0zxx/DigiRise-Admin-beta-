@@ -2,10 +2,28 @@
   "name": "digirise-os-emulator-verification",
   "private": true,
   "type": "module",
-  "engines": {"node": "22.x"},
+  "engines": {
+    "node": "24.x"
+  },
   "devDependencies": {
     "firebase-tools": "16.0.1",
     "@firebase/rules-unit-testing": "6.0.0",
     "firebase": "13.5.1"
+  },
+  "overrides": {
+    "archiver-utils": {
+      "glob": {
+        ".": "15.0.20",
+        "minimatch": "11.0.31"
+      },
+      "minimatch": "11.0.31"
+    },
+    "exegesis": {
+      "glob": {
+        ".": "15.0.20",
+        "minimatch": "11.0.31"
+      },
+      "minimatch": "11.0.31"
+    }
   }
 }

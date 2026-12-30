@@ -1,3 +1,4 @@
+import {isolatedStaging} from './staging.mjs';
 import {FinanceError,principal} from './finance.mjs';
 import {parseBusinessCommand} from './business.mjs';
 export function businessHandler({env=process.env,getProvider,now=Date.now}){
@@ -5,7 +6,7 @@ export function businessHandler({env=process.env,getProvider,now=Date.now}){
   res.setHeader('Cache-Control','private, no-store, max-age=0');res.setHeader('Vary','Authorization');res.setHeader('X-Content-Type-Options','nosniff');
   const reply=(status,data)=>res.status(status).json(data);
   try{
-   if(env.DR_OS_V3_BUSINESS_ENABLED!=='1'||!env.DR_FOUNDER_UID)throw new FinanceError(503,'BUSINESS_NOT_ENABLED');
+   if(env.DR_OS_V3_BUSINESS_ENABLED!=='1'||!env.DR_FOUNDER_UID||!isolatedStaging(env))throw new FinanceError(503,'BUSINESS_NOT_ENABLED');
    if(!['GET','POST'].includes(req.method)){res.setHeader('Allow','GET, POST');throw new FinanceError(405,'METHOD_NOT_ALLOWED')}
    const bearer=req.headers?.authorization;
    if(typeof bearer!=='string'||bearer.length>8192||!/^Bearer [A-Za-z0-9._-]+$/.test(bearer))throw new FinanceError(401,'AUTH_REQUIRED');
