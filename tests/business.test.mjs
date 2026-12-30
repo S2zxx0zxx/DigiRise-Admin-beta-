@@ -1,0 +1,35 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {businessView,businessCommand} from '../server/business.mjs';
+const owner={uid:'owner',role:'founder',recent:true},p1={uid:'one',role:'partner'},p2={uid:'two',role:'partner'};
+const root=()=>({schemaVersion:1,enabled:true,members:{one:{partnerId:'P1',active:true},two:{partnerId:'P2',active:true}},ledgers:{P1:{partnerId:'P1',entries:{},payouts:{},operations:{}}},business:{enabled:true}});
+const service={type:'upsertService',id:'SOP',serviceId:'S1',name:'Service',pricePaise:100000,commissionBps:1500,active:true};
+const deal={type:'submitDeal',id:'DEAL1',serviceId:'S1',name:'Test Client',contact:'test@example.invalid',consent:true};
+const err=(f,code)=>assert.throws(f,e=>e.code===code);
+test('server catalog policy and strict role scope',()=>{
+ const s=root();err(()=>businessCommand(s,p1,service,1),'OPERATION_FORBIDDEN');
+ err(()=>businessCommand(s,{...owner,recent:false},service,1),'RECENT_AUTH_REQUIRED');
+ const n=businessCommand(s,owner,service,1);assert.equal(businessView(n,p1,'catalog').items[0].pricePaise,100000);
+ err(()=>businessCommand(n,p1,{...deal,pricePaise:1},2),'INVALID_COMMAND');
+});
+test('actual lead creation and ownership, immutable snapshot and no credit',()=>{
+ let s=businessCommand(root(),owner,service,1);s=businessCommand(s,p1,deal,2);
+ assert.equal(businessCommand(s,p1,deal,3),s);assert.equal(businessView(s,p1,'deals').items.length,1);assert.equal(businessView(s,p2,'clients').items.length,0);
+ assert.equal(businessView(s,owner,'deals').items[0].quotedPricePaise,100000);
+ assert.equal(businessView(s,p1,'overview').finance.available,0);
+ err(()=>businessCommand(s,p2,deal,3),'IDEMPOTENCY_CONFLICT');
+ err(()=>businessCommand(s,p1,{type:'stageDeal',id:'X',dealId:'DEAL1',stage:'won'},3),'OPERATION_FORBIDDEN');
+});
+test('stage transitions, notification isolation, and audit',()=>{
+ let s=businessCommand(businessCommand(root(),owner,service,1),p1,deal,2);
+ err(()=>businessCommand(s,owner,{type:'stageDeal',id:'X',dealId:'DEAL1',stage:'won'},3),'INVALID_STAGE_TRANSITION');
+ s=businessCommand(s,owner,{type:'stageDeal',id:'X',dealId:'DEAL1',stage:'contacted'},3);
+ assert.equal(businessView(s,p1,'inbox').items[0].stage,'contacted');assert.equal(businessView(s,p2,'inbox').items.length,0);
+ err(()=>businessCommand(s,p2,{type:'readNotification',id:'Y',notificationId:'X'},4),'NOTIFICATION_FORBIDDEN');
+ err(()=>businessView(s,p1,'audit'),'ROLE_FORBIDDEN');assert.equal(businessView(s,owner,'audit').items.length,3);
+});
+test('revoked member cannot read or write; pagination and announcements',()=>{
+ let s=businessCommand(root(),owner,service,1);
+ for(let i=0;i<52;i++)s=businessCommand(s,owner,{type:'announce',id:'A'+i,title:'Announcement '+i,message:'Message'},i+1);
+ const page=businessView(s,p1,'announcements');assert.equal(page.items.length,50);assert.equal(businessView(s,p1,'announcements',page.nextCursor).items.length,2);
+ s.members.one.active=false;err(()=>businessView(s,p1,'announcements'),'PARTNER_FORBIDDEN');
+});

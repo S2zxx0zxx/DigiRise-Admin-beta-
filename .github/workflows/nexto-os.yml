@@ -21,7 +21,7 @@ jobs:
       - run: node --check js/identity.mjs
       - run: npm ci --ignore-scripts
       - run: npm audit --omit=dev --audit-level=high
-      - run: node -e "Promise.all([import('./server/firebase-finance.mjs'),import('./server/firebase-identity.mjs')])"
+      - run: node -e "Promise.all([import('./server/firebase-finance.mjs'),import('./server/firebase-identity.mjs'),import('./server/firebase-business.mjs')])"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

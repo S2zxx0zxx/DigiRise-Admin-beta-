@@ -19,3 +19,6 @@ Recovered all exact screen and 20 engine names plus 50-build groupings (see DR-O
 
 ## Checkpoint 5 — offline migration safety
 Added deterministic, non-network dry-run for legacy financial reconciliation: exact rupee-to-paise conversion, independent verified evidence, duplicate global IDs, immutable input, no output state on discrepancies, disabled candidate and inactive membership even after clean dry run. Legacy referral bonuses deliberately block until explicit reconciliation. Tests use synthetic fixtures; no real export, import, bank or identity data was accessed.
+
+## Checkpoint 6 — private business-engine candidate
+Added default-disabled business API and strict role-scoped catalog, deal submission, deal stage transitions, CRM projection, announcements, notification inbox, audit events and overview. Deal submissions snapshot server catalog terms without crediting ledger. Partner ownership derives from the same authoritative membership root as finance; founder writes require recent MFA. Read pages are bounded to 50, private no-store; transaction retries are idempotent. Pilot storage is limited to a 2 MB state guard and needs a more scalable persistence model before growth. API is not yet linked to the legacy screens; actual partner provisioning, catalog migration and external production acceptance remain incomplete.
