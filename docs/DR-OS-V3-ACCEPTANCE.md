@@ -34,3 +34,6 @@ Isolated staging-only founder provisioning API verifies approved application, ve
 
 ## Checkpoint 10 — PWA and responsive navigation candidate
 Added mobile quick dock and collapsible sidebar for the authenticated candidate, explicit install/update affordance, staged manifest starting at identity route with same app ID, and versioned cache-first allowlist for public shell assets. Navigation and all business/auth/financial data remain network-only; offline fallback does not contain private data. This avoids repeated origin requests for static files within a worker generation. Real Android/iOS installation, update lifecycle across actual hosting origins, and load/cost benchmarks remain mandatory.
+
+## Checkpoint 11 — database enforcement/emulator acceptance
+Replacement staging candidate rules now deny all direct browser database access, including authenticated claims and legacy collections. Server-only SDK provides authorized projections. Added pinned isolated Firebase Database Emulator job and concurrency/rule tests targeting demo project only; no real credentials or live database. Acceptance requires this hosted CI job to pass, along with later isolated staging full auth/provider tests. Do not apply candidate rules to current production while the legacy portal still relies on direct client access.
