@@ -9,6 +9,8 @@ with sync_playwright() as p:
     page = context.new_page()
     requests = []
     role = "founder"
+    project = {"projectId":"project_fixture","orderReference":"order_FIXTURE","status":"not_onboarded"}
+    guest_requests = []
     def route(r):
         if not r.request.url.startswith(BASE):
             r.abort()
@@ -22,6 +24,34 @@ with sync_playwright() as p:
             r.fulfill(json={"items":[],"nextCursor":None})
         elif "/api/business?view=destination" in r.request.url:
             r.fulfill(json={"verified":True,"maskedLabel":"****1"})
+        elif "/api/guest?" in r.request.url:
+            command=r.request.post_data_json
+            guest_requests.append(command)
+            if role!="founder":
+                r.fulfill(status=403,json={"error":"ROLE_FORBIDDEN"})
+            elif command["action"]=="review":
+                r.fulfill(json=project)
+            elif command["action"]=="onboard":
+                assert command["orderId"]=="order_FIXTURE"
+                project.update(status="confirmed",revision=0,accessRevoked=False,milestones=[{"id":"M1","label":"Reviewed scope","status":"pending"}])
+                r.fulfill(json={"status":"project_confirmed","projectId":"project_fixture"})
+            elif command["action"]=="milestone":
+                assert command["expectedRevision"]==project["revision"]
+                project["revision"]+=1
+                project["status"]="in_progress"
+                project["milestones"][0]["status"]=command["status"]
+                r.fulfill(json=project)
+            elif command["action"]=="projectStatus":
+                assert command["expectedRevision"]==2 and command["status"]=="delivered"
+                project.update(status="delivered",revision=3)
+                r.fulfill(json=project)
+            elif command["action"]=="issue":
+                r.fulfill(status=201,json={"status":"link_created","path":"/guest.html#fixture","expiresInSeconds":900})
+            elif command["action"]=="revoke":
+                project["accessRevoked"]=True
+                r.fulfill(json={"status":"revoked"})
+            else:
+                r.fulfill(status=400,json={"error":"INVALID_GUEST_ACTION"})
         elif "/api/finance?" in r.request.url:
             if r.request.method=="POST":
                 requests.append(r.request.post_data_json)
@@ -40,6 +70,21 @@ with sync_playwright() as p:
     page.wait_for_function("document.body.innerText.includes('Review required / no verified credit')")
     assert len(requests)==1
     assert requests[0]["type"]=="reconcileRefunds" and requests[0]["partnerId"]=="P1" and requests[0]["evidenceId"]=="pay_R1"
+    page.get_by_label("Verified provider order reference").fill("order_FIXTURE")
+    page.get_by_role("button",name="Review customer project").click()
+    page.get_by_role("button",name="Create verified customer project").click()
+    page.get_by_role("button",name="Start",exact=True).click()
+    page.get_by_role("button",name="Complete",exact=True).click()
+    page.get_by_role("button",name="Set Delivered",exact=True).click()
+    page.get_by_text("Status: Delivered",exact=True).wait_for()
+    page.get_by_role("button",name="Create one-time guest link").click()
+    from playwright.sync_api import expect
+    expect(page.get_by_label("One-time private guest link")).to_have_value(BASE.rstrip("/")+"/guest.html#fixture")
+    page.once("dialog",lambda dialog:dialog.accept())
+    page.get_by_role("button",name="Revoke guest access").click()
+    page.get_by_text("Guest access revoked. Progress changes require authorized review.",exact=True).wait_for()
+    assert [x["action"] for x in guest_requests if x["action"]!="review"]==["onboard","milestone","milestone","projectStatus","issue","revoke"]
+    assert page.get_by_role("button",name="Create one-time guest link").count()==0
     role="partner";mount()
     page.get_by_text("Paid-out recovery shortfall").wait_for()
     page.get_by_text("Payment reversal review pending.",exact=False).wait_for()
@@ -48,5 +93,6 @@ with sync_playwright() as p:
     page.get_by_text("New payout requests are unavailable pending commission reconciliation.",exact=True).wait_for()
     assert page.get_by_role("button",name="Reserve payout").count()==0
     assert len(requests)==1
+    assert page.get_by_role("button",name="Review customer project").count()==0
     context.close();browser.close()
 print("Refund workspace synthetic browser: founder sends one scoped reconciliation command; held partner cannot request payout; no real provider or payment.")
