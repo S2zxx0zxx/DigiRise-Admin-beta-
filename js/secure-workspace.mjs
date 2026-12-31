@@ -79,7 +79,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
   const notify=text=>box.append(node('p','v3-status',text));
   try{
    const context=await api('quote',{leadId});if(!box.isConnected)return;
-   box.replaceChildren(node('h3','','Founder quote review'),node('p','','Staging review only. This does not create a provider order or collect money.'));
+   box.replaceChildren(node('h3','','Founder quote review'),node('p','','Staging only. Quote approval alone never creates an order or collects money. Checkout actions below require separate authorization.'));
    const history=node('section');table(history,['Revision','Status','Approved amount','Attribution'],context.quotes.map(q=>[q.revision,label(q.status),money(q.amountPaise),q.attribution==='partner'?q.partnerId:'Direct']));
    box.append(history);
    for(const q of context.quotes){
@@ -89,6 +89,32 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      node('p','','Base '+money(snapshot.baseAmountPaise)+' · Tax '+money(snapshot.taxPaise)+' · Total '+money(q.amountPaise)+' · External costs excluded'),
      node('p','','Scope: '+snapshot.scopeText),node('p','','Terms: '+snapshot.termsText),node('p','','Contract version '+snapshot.contractVersion+' · Customer acceptance '+snapshot.acceptanceReference+' · Tax review '+snapshot.taxTreatmentReference));
     box.append(details);
+    const checkout=q.checkout;if(!checkout)continue;
+    const controls=node('section');controls.append(node('h4','','Test checkout · revision '+q.revision),node('p','','Order status: '+label(checkout.status)));
+    const execute=(caption,fn)=>{const b=node('button','',caption);b.type='button';b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await fn()}catch{notify('Checkout action not completed. Reload the authorized review before retrying.')}finally{b.disabled=false}};return b};
+    if(checkout.canCreate)controls.append(execute('Create test provider order',async()=>{
+     if(!confirm('Create one Razorpay TEST order for this approved quote? No real payment is collected.'))return;
+     await api('checkout',{body:{quoteId:q.id,revision:q.revision}});await quoteReview(box,leadId);
+    }));
+    if(checkout.canRecover){
+     const form=node('form','v3-form'),provider=field(form,'Existing test provider order ID'),recover=node('button','v3-primary','Reconcile existing order');recover.type='submit';form.append(recover);controls.append(node('p','','Order result uncertain. Do not create a second provider order.'),form);
+     form.onsubmit=async e=>{e.preventDefault();if(recover.disabled)return;recover.disabled=true;try{await api('checkout',{body:{quoteId:q.id,revision:q.revision,providerOrderId:provider.value.trim()}});await quoteReview(box,leadId)}catch{notify('Order reconciliation unavailable. Verify the actual provider receipt and reference.')}finally{recover.disabled=false}};
+    }
+    if(checkout.orderId){
+     controls.append(node('p','','Test order '+checkout.orderId+' · payment '+label(checkout.paymentStatus)));
+     if(checkout.canIssueLink)controls.append(execute('Create one-time test payment link',async()=>{
+      if(!confirm('Issue a new one-time TEST payment link for this verified customer? Previous links will be invalidated.'))return;
+      const v=await api('guest-payment',{body:{action:'issue',orderId:checkout.orderId}});
+      if(!controls.isConnected)return;
+      const u=new URL(v.url);
+      if(v.status!=='link_created_test'||u.protocol!=='https:'||u.origin===location.origin||u.pathname!=='/guest-payment.html'||!u.hash||u.search||u.username||u.password)throw Error('Invalid payment link');
+      controls.querySelector('[data-payment-link]')?.remove();
+      const output=node('input');output.readOnly=true;output.value=u.href;output.setAttribute('aria-label','One-time private test payment link');output.setAttribute('data-payment-link','');controls.append(output);output.select();
+      controls.append(node('p','','Test only. Share privately with the verified customer before expiry ('+v.expiresInSeconds+' seconds).'));
+     }));
+     if(checkout.canRevokeLink)controls.append(execute('Revoke test payment link',async()=>{if(!confirm('Revoke access to this test payment order?'))return;await api('guest-payment',{body:{action:'revoke',orderId:checkout.orderId}});await quoteReview(box,leadId)}));
+    }
+    box.append(controls);
    }
    for(const q of context.quotes.filter(q=>q.canRevoke)){
     const form=node('form','v3-form'),reason=field(form,'Revoke revision '+q.revision+' reason'),confirmed=field(form,'Confirm revoke before checkout','checkbox');

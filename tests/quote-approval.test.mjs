@@ -144,3 +144,15 @@ test('expired unused quote may be reviewed as a new immutable revision, old appr
  err(()=>reserveCheckout(next,owner,{quoteId:old.id,revision:1},'oldAttempt',later),'APPROVED_QUOTE_REQUIRED');
  assert.equal(quoteContext(next,owner,lid,later).quotes[0].revision,2);
 });
+
+test('founder quote context exposes only scoped checkout status and action eligibility, never payment secrets',()=>{
+ const base=fixture(),a=approval(base),s=quoteCommand(base,owner,a,NOW),q=quoteCommandResult(s,owner,a,NOW).quote;
+ let view=quoteContext(s,owner,lid,NOW).quotes[0].checkout;assert.equal(view.canCreate,true);assert.equal(view.canRecover,false);
+ let state=reserveCheckout(s,owner,{quoteId:q.id,revision:1},'nonce',NOW+1);
+ view=quoteContext(state,owner,lid,NOW+2).quotes[0].checkout;assert.equal(view.canCreate,false);assert.equal(view.canRecover,true);
+ const attempt=checkoutAttempt(state,q.id);
+ state=finishCheckout(state,q.id,'nonce',{id:'order_FIXTURE',entity:'order',status:'created',currency:'INR',amount:q.amountPaise,amount_paid:0,amount_due:q.amountPaise,receipt:attempt.receipt},NOW+3);
+ view=quoteContext(state,owner,lid,NOW+4).quotes[0].checkout;assert.equal(view.orderId,'order_FIXTURE');assert.equal(view.canIssueLink,true);assert.equal(Object.hasOwn(view,'receipt'),false);
+ state.checkoutOrderClaims={order_FIXTURE:'pay_FIXTURE'};state.paymentEvidence={pay_FIXTURE:{status:'verified',orderId:'order_FIXTURE'}};
+ view=quoteContext(state,owner,lid,NOW+5).quotes[0].checkout;assert.equal(view.canIssueLink,false);assert.equal(view.paymentStatus,'verified');
+});
