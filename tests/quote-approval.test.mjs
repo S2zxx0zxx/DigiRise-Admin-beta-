@@ -2,6 +2,8 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {catalogView,priceSelection,CATALOG_SHA,CATALOG_VERSION,CATALOG_SOURCE} from '../server/catalog/approved-catalog.mjs';
 import {quoteContext,quotePreview,quoteCommand,quoteCommandResult,parseQuoteCommand} from '../server/quote-approval.mjs';
 import {quoteHandler} from '../server/quote-http.mjs';
+import {commercialDocumentDraft} from '../server/commercial-documents.mjs';
+import {reconcileProviderPayment} from '../server/razorpay-evidence.mjs';
 import {commercialDigest,validCommercialSnapshot} from '../server/quote-commercial.mjs';
 import {parseProjection,projectAcceptedLead,projectionDealId} from '../server/intake-projection.mjs';
 import {businessCommand,businessView} from '../server/business.mjs';
@@ -155,4 +157,17 @@ test('founder quote context exposes only scoped checkout status and action eligi
  view=quoteContext(state,owner,lid,NOW+4).quotes[0].checkout;assert.equal(view.orderId,'order_FIXTURE');assert.equal(view.canIssueLink,true);assert.equal(Object.hasOwn(view,'receipt'),false);
  state.checkoutOrderClaims={order_FIXTURE:'pay_FIXTURE'};state.paymentEvidence={pay_FIXTURE:{status:'verified',orderId:'order_FIXTURE'}};
  view=quoteContext(state,owner,lid,NOW+5).quotes[0].checkout;assert.equal(view.canIssueLink,false);assert.equal(view.paymentStatus,'verified');
+});
+
+test('commercial draft uses approved immutable scope and exact amount; receipt requires capture and never claims live payment',()=>{
+ let s=fixture(),a=approval(s);s=quoteCommand(s,owner,a,NOW);const q=quoteCommandResult(s,owner,a,NOW).quote;
+ const c={action:'previewDocumentDraft',quoteId:q.id,revision:1,kind:'proposal'};
+ const d=commercialDocumentDraft(s,owner,c,NOW);assert.match(d.content,/INR 68997.00/);assert.match(d.content,/not a tax invoice/i);
+ err(()=>commercialDocumentDraft(s,partner,c,NOW),'ROLE_FORBIDDEN');
+ err(()=>commercialDocumentDraft(s,owner,{...c,kind:'receipt'},NOW),'VERIFIED_CAPTURE_REQUIRED');
+ s=reserveCheckout(s,owner,{quoteId:q.id,revision:1},'draftNonce',NOW);
+ const attempt=checkoutAttempt(s,q.id);s=finishCheckout(s,q.id,'draftNonce',{id:'order_FIXTURE',entity:'order',status:'created',currency:'INR',amount:q.amountPaise,amount_paid:0,amount_due:q.amountPaise,receipt:attempt.receipt},NOW+1);
+ s=reconcileProviderPayment(s,{kind:'capture',paymentId:'pay_FIXTURE'},{id:'pay_FIXTURE',order_id:'order_FIXTURE',currency:'INR',amount:q.amountPaise,amount_refunded:0,status:'captured',captured:true});
+ const receipt=commercialDocumentDraft(s,owner,{...c,kind:'receipt'},NOW+2);assert.match(receipt.content,/TEST MODE/);assert.match(receipt.content,/pay_FIXTURE/);
+ s.paymentEvidence.pay_FIXTURE.status='disputed';err(()=>commercialDocumentDraft(s,owner,{...c,kind:'receipt'},NOW+3),'VERIFIED_CAPTURE_REQUIRED');
 });

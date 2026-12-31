@@ -3,8 +3,9 @@ import {requireFounder} from './checkout-intent.mjs';
 import {isolatedStaging} from './staging.mjs';
 import {CATALOG_SHA} from './catalog/approved-catalog.mjs';
 import {parseQuoteCommand,quoteContext,quotePreview,quoteCommand,quoteCommandResult} from './quote-approval.mjs';
+import {parseDraftCommand,commercialDocumentDraft} from './commercial-documents.mjs';
 const MAX_BODY=24_576;
-export function quoteHandler({env=process.env,getProvider,now=Date.now}){
+export function quoteHandler({env=process.env,getProvider,writeDraft,now=Date.now}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store, max-age=0');res.setHeader('Vary','Authorization');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   const reply=(status,data)=>res.status(status).json(data);
@@ -21,12 +22,20 @@ export function quoteHandler({env=process.env,getProvider,now=Date.now}){
     try{
      const body=req.body;
      if(Buffer.byteLength(typeof body==='string'?body:JSON.stringify(body)||'')>MAX_BODY)throw new FinanceError(413,'BODY_TOO_LARGE');
-     input=parseQuoteCommand(typeof body==='string'?JSON.parse(body):body);
+     const parsed=typeof body==='string'?JSON.parse(body):body;
+     input=['previewDocumentDraft','writeDocumentDraft'].includes(parsed?.action)?parseDraftCommand(parsed):parseQuoteCommand(parsed);
     }catch(e){if(e instanceof FinanceError)throw e;throw new FinanceError(400,'INVALID_JSON')}
    }
    const provider=await getProvider();let token;try{token=await provider.verify(bearer.slice(7))}catch{throw new FinanceError(401,'AUTH_REQUIRED')}
    const actor=principal(token,env.DR_FOUNDER_UID,now());requireFounder(actor);
    if(req.method==='GET')return reply(200,quoteContext(await provider.read(),actor,req.query.leadId,now()));
+   if(['previewDocumentDraft','writeDocumentDraft'].includes(input.action)){
+    const draft=commercialDocumentDraft(await provider.read(),actor,input,now());
+    if(input.action==='previewDocumentDraft')return reply(200,draft);
+    if(env.DR_OS_V3_DOCS_DRAFT_ENABLED!=='1'||typeof writeDraft!=='function')throw new FinanceError(503,'DOCS_DRAFT_NOT_ENABLED');
+    if(input.expectedDigest!==draft.digest)throw new FinanceError(409,'DOCUMENT_REVIEW_CHANGED');
+    const result=await writeDraft(input.fileId,draft);return reply(200,result);
+   }
    if(input.action==='preview')return reply(200,quotePreview(await provider.read(),actor,input,now()));
    const t=now(),committed=await provider.atomic(s=>quoteCommand(s,actor,input,t));
    return reply(200,quoteCommandResult(committed,actor,input,t));
