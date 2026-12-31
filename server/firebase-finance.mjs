@@ -4,6 +4,7 @@ import {getAuth} from 'firebase-admin/auth';
 import {getDatabase} from 'firebase-admin/database';
 import {FinanceError,executeFinance,viewFinance} from './finance.mjs';
 import {atomic} from './atomic.mjs';
+import {isolatedDatabaseURL} from './staging.mjs';
 
 const NAME='digirise-os-v3';
 export function serverApp(){
@@ -12,9 +13,7 @@ export function serverApp(){
   const projectId=process.env.DR_FIREBASE_PROJECT_ID;
   const databaseURL=process.env.DR_FIREBASE_DATABASE_URL;
   const service=JSON.parse(process.env.DR_FIREBASE_SERVICE_ACCOUNT_JSON||'null');
-  if(!projectId||!databaseURL||!service||service.project_id!==projectId)throw new FinanceError(503,'FINANCE_NOT_CONFIGURED');
-  const url=new URL(databaseURL);
-  if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/(\.firebaseio\.com|\.firebasedatabase\.app)$/.test(url.hostname))throw new FinanceError(503,'FINANCE_NOT_CONFIGURED');
+  if(!isolatedDatabaseURL(process.env)||!service||service.project_id!==projectId)throw new FinanceError(503,'FINANCE_NOT_CONFIGURED');
   return initializeApp({credential:cert(service),projectId,databaseURL},NAME);
 }
 export function provider(){

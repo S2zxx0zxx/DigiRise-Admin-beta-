@@ -1,7 +1,9 @@
 # DR-OS-V3 finance candidate — release prerequisites
 
 ## Safety state
-Preview and production must keep DR_OS_V3_FINANCE_ENABLED unset or 0 until controlled acceptance. No secrets belong in this repository. Existing browser-based auth, credentials, data and rules remain unchanged pending a migration; this API is not a replacement until the screens use it. Never set the new feature flag in production merely because the unit tests pass.
+Owner subsequently reported publishing root deny-all rules after backup. This is emergency containment, not a functional cutover or independently verified live acceptance. The legacy client is expected to lose DB access. Do not restore broad legacy grants. Both repository rules files now deny all client access; SDK initialization rejects a staging database URL outside the matching default namespace. Named database setup requires separate review.
+
+Preview and production must keep DR_OS_V3_FINANCE_ENABLED unset or 0 until controlled acceptance. No secrets belong in this repository. Existing historical browser code and data remain pending a migration; this API is not a replacement until the screens use it. Never set the new feature flag in production merely because the unit tests pass.
 
 ## Provider configuration (server environment only)
 - DR_FIREBASE_PROJECT_ID, DR_FIREBASE_DATABASE_URL, DR_FIREBASE_SERVICE_ACCOUNT_JSON: matching dedicated Firebase project/service credential with only required Auth verification and database access. Store in hosting secret settings, not browser code.

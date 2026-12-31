@@ -16,8 +16,9 @@ for(const page of ['index.html','admin.html','partner.html']){
  for(const m of now.matchAll(/(?:src|href)="((?:css|js)\/[^"]+)"/g))assert.ok(read(m[1]).length>0,m[1]);
 }
 for(const path of readdirSync('js').filter(p=>p.endsWith('.js'))){execFileSync(process.execPath,['--check','js/'+path]);if(!['shared.js','enhancements.js','theme-init.js','workspace.js','index.js','partner.js','digirise-nextgen.js'].includes(path))assert.equal(read('js/'+path),execFileSync('git',['show',base+':js/'+path],{encoding:'utf8'}),'unchanged '+path);}
-assert.equal(read('database.rules.json'),execFileSync('git',['show',base+':database.rules.json'],{encoding:'utf8'}));
+assert.deepEqual(JSON.parse(read('database.rules.json')),{rules:{'.read':false,'.write':false}});
+assert.deepEqual(JSON.parse(read('security/database.v3.candidate.rules.json')),JSON.parse(read('database.rules.json')));
 execFileSync(process.execPath,['--check','service-worker.js']);
 assert.ok(read('service-worker.js').includes('css/nexto-premium.css'));
 assert.ok(read('css/nexto-premium.css').includes('prefers-reduced-motion'));
-assert.ok(!read('js/shared.js').includes('setTimeout(seedDemoData'));assert.ok(!/targetHash = "[a-f0-9]{64}"/i.test(read('js/index.js')));console.log('Legacy DOM contracts, protected JS files and Firebase rules retained; syntax passed.');
+assert.ok(!read('js/shared.js').includes('setTimeout(seedDemoData'));assert.ok(!/targetHash = "[a-f0-9]{64}"/i.test(read('js/index.js')));console.log('Legacy DOM contracts, protected JS files retained; Firebase rules deny all client access; syntax passed.');
