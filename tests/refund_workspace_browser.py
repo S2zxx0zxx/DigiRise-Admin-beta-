@@ -24,7 +24,7 @@ with sync_playwright() as p:
             r.fulfill(json={"items":[],"nextCursor":None})
         elif "/api/business?view=destination" in r.request.url:
             r.fulfill(json={"verified":True,"maskedLabel":"****1"})
-        elif "/api/guest?" in r.request.url:
+        elif r.request.url.split("?")[0]==BASE+"api/guest":
             command=r.request.post_data_json
             guest_requests.append(command)
             if role!="founder":
@@ -66,8 +66,10 @@ with sync_playwright() as p:
     mount()
     page.get_by_role("button",name="Open navigation").click()
     page.get_by_role("button",name="Payment Verification").click()
+    old_project_form=page.get_by_label("Verified provider order reference").element_handle()
     page.get_by_role("button",name="Reconcile verified refunds").click()
-    page.wait_for_function("document.body.innerText.includes('Review required / no verified credit')")
+    page.wait_for_function("(element)=>!element.isConnected",arg=old_project_form)
+    page.get_by_text("Review required / no verified credit",exact=True).wait_for()
     assert len(requests)==1
     assert requests[0]["type"]=="reconcileRefunds" and requests[0]["partnerId"]=="P1" and requests[0]["evidenceId"]=="pay_R1"
     page.get_by_label("Verified provider order reference").fill("order_FIXTURE")

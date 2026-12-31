@@ -141,7 +141,7 @@ export function founderProjectView(s,actor,orderId){
  if(!p){verifiedOrder(s,orderId);return {projectId:pid,orderReference:orderId,status:'not_onboarded'};}
  if(p.id!==pid||p.orderId!==orderId)fail(409,'PROJECT_ID_CONFLICT');
  return {projectId:pid,orderReference:orderId,status:p.status,revision:p.revision??0,accessRevoked:p.accessRevoked===true,
- milestones:(p.milestones||[]).map(m=>({id:m.id,label:m.label,status:m.status}))};
+ milestones:(p.milestones||[]).map(m=>({id:m.id,label:m.label,status:m.status})),documents:Object.values(p.documents||{}).map(d=>({id:d.id,title:d.title,kind:d.kind,active:d.active===true}))};
 }
 export function advanceGuestProject(s,actor,command,now){
  ready(s);requireFounder(actor);nowOrFail(now);
@@ -163,4 +163,38 @@ export function advanceGuestProject(s,actor,command,now){
  target.revision=revision+1;
  target.progressAudit??={};target.progressAudit[String(target.revision)]={actor:actor.uid,at:now,action:command.action,status:command.status,...(command.action==='milestone'?{milestoneId:command.milestoneId}:{})};
  limit(next);return next;
+}
+
+function documentRevision(s,actor,command){
+ ready(s);requireFounder(actor);
+ const p=projectFor(s,projectIdFor(command.orderId)),revision=p.revision??0;
+ if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER||command.expectedRevision!==revision)fail(409,'PROJECT_REVIEW_CHANGED');
+ return p;
+}
+export function reviewProjectDocument(s,actor,command){
+ const p=documentRevision(s,actor,command);
+ if(!['proposal','invoice','deliverable'].includes(command.kind)||!label(command.title,120)||typeof command.fileId!=='string'||!/^[A-Za-z0-9_-]{10,200}$/.test(command.fileId))fail(400,'INVALID_DOCUMENT');
+ if(Object.keys(p.documents||{}).length>=50)fail(409,'DOCUMENT_LIMIT');
+ // Do not reuse a private file across different customer projects, even after withdrawal.
+ for(const project of Object.values(s.customerProjects||{}))for(const d of Object.values(project.documents||{}))
+  if(d.driveFileId===command.fileId)fail(409,'DOCUMENT_FILE_ALREADY_BOUND');
+ return p;
+}
+export function publishProjectDocument(s,actor,command,metadata,now){
+ const p=reviewProjectDocument(s,actor,command);nowOrFail(now);
+ if(command.confirmed!==true||!metadata||metadata.fileId!==command.fileId||metadata.mimeType!=='application/pdf'||metadata.sha256!==command.expectedSha256||!/^[a-f0-9]{64}$/.test(metadata.sha256||'')||!Number.isSafeInteger(metadata.byteLength)||metadata.byteLength<=0||metadata.byteLength>10*1024*1024)fail(409,'DOCUMENT_REVIEW_CHANGED');
+ const next=structuredClone(s),target=next.customerProjects[p.id],revision=(p.revision??0)+1,documentId='doc_'+createHash('sha256').update(p.id+'|'+command.fileId).digest('hex').slice(0,32);
+ target.documents??={};if(own(target.documents,documentId))fail(409,'DOCUMENT_FILE_ALREADY_BOUND');
+ target.documents[documentId]={id:documentId,projectId:p.id,customerId:p.customerId,title:command.title,kind:command.kind,approved:true,active:true,driveFileId:metadata.fileId,mimeType:metadata.mimeType,byteLength:metadata.byteLength,sha256:metadata.sha256,approvedAt:now,approvedBy:actor.uid};
+ target.revision=revision;target.progressAudit??={};target.progressAudit[String(revision)]={actor:actor.uid,at:now,action:'publishDocument',documentId};limit(next);return next;
+}
+export function withdrawProjectDocument(s,actor,command,now){
+ ready(s);requireFounder(actor);nowOrFail(now);
+ // Removal must remain possible even if payment is disputed or guest access is revoked.
+ const pid=projectIdFor(command.orderId),p=own(s.customerProjects,pid),revision=p?.revision??0;
+ if(!p||p.id!==pid||p.orderId!==command.orderId)fail(404,'PROJECT_UNAVAILABLE');
+ if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER||command.expectedRevision!==revision)fail(409,'PROJECT_REVIEW_CHANGED');
+ const d=own(p.documents,id(command.documentId));
+ if(!d||d.id!==command.documentId||d.projectId!==pid||d.customerId!==p.customerId||d.active!==true)fail(404,'DOCUMENT_UNAVAILABLE');
+ const next=structuredClone(s),target=next.customerProjects[pid];target.documents[d.id].active=false;target.documents[d.id].withdrawnAt=now;target.documents[d.id].withdrawnBy=actor.uid;target.revision=revision+1;target.progressAudit??={};target.progressAudit[String(target.revision)]={actor:actor.uid,at:now,action:'withdrawDocument',documentId:d.id};limit(next);return next;
 }

@@ -146,15 +146,33 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  function projectControls(box){
   const form=node('form','v3-form'),order=field(form,'Verified provider order reference'),load=node('button','v3-primary','Review customer project'),result=node('section');
   load.type='submit';form.append(load);box.append(form,result);
+  let reviewSequence=0;
   async function review(orderId){
+   const sequence=++reviewSequence;
    result.replaceChildren(node('p','','Loading authorized project…'));
    const call=body=>api('guest',{body});
    try{
-    const p=await call({action:'review',orderId});if(!result.isConnected)return;
+    const p=await call({action:'review',orderId});if(!result.isConnected||sequence!==reviewSequence)return;
     result.replaceChildren(node('h3','','Project · '+p.orderReference),node('p','','Status: '+label(p.status)));
     const run=(name,body)=>{const b=node('button','',name);b.type='button';b.onclick=async()=>{b.disabled=true;try{await call(body);await review(orderId)}catch{result.append(node('p','v3-status','Action not completed. Reload review before retrying.'))}finally{b.disabled=false}};return b};
     if(p.status==='not_onboarded'){result.append(run('Create verified customer project',{action:'onboard',orderId}));return}
+    const docs=node('section');docs.append(node('h4','','Customer documents'));
+    table(docs,['Title','Type','Status','Action'],(p.documents||[]).map(d=>[d.title,label(d.kind),d.active?'Available':'Withdrawn',d.active?run('Withdraw document',{action:'withdrawDocument',orderId,expectedRevision:p.revision,documentId:d.id}):'Withdrawn']));
+    result.append(docs);
     if(p.accessRevoked){result.append(node('p','','Guest access revoked. Progress changes require authorized review.'));return}
+    const df=node('form','v3-form'),file=field(df,'Private Drive PDF file ID'),dt=field(df,'Document title'),kind=field(df,'Document type','select',[['proposal','Proposal'],['invoice','Invoice'],['deliverable','Deliverable']]),check=node('button','v3-primary','Inspect private PDF'),preview=node('section');
+    check.type='submit';df.append(check);docs.append(df,preview);
+    for(const x of [file,dt,kind])x.addEventListener('input',()=>preview.replaceChildren());
+    df.onsubmit=async e=>{
+     e.preventDefault();if(check.disabled)return;check.disabled=true;preview.replaceChildren();
+     const request={action:'reviewDocument',orderId,expectedRevision:p.revision,fileId:file.value.trim(),title:dt.value.trim(),kind:kind.value};
+     try{
+      const v=await call(request);if(!preview.isConnected||sequence!==reviewSequence||request.fileId!==file.value.trim()||request.title!==dt.value.trim()||request.kind!==kind.value)return;
+      preview.append(node('p','','Private PDF inspected · '+v.byteLength+' bytes · SHA-256 '+v.sha256),node('p','','Open the original private file in your authorized Drive separately and verify the exact content, customer and permissions. This does not generate an invoice.'));
+      const approval=node('form','v3-form'),confirmed=field(approval,'I reviewed the exact PDF, customer and permitted sharing','checkbox'),publish=node('button','v3-primary','Publish approved document');publish.type='submit';approval.append(publish);preview.append(approval);
+      approval.onsubmit=async e=>{e.preventDefault();if(publish.disabled||!confirmed.checked)return;publish.disabled=true;try{await call({...request,action:'publishDocument',expectedSha256:v.sha256,confirmed:true});await review(orderId)}catch{preview.append(node('p','v3-status','Publication not completed. Re-inspect the current PDF and project before retrying.'))}finally{publish.disabled=false}};
+     }catch{if(preview.isConnected)preview.append(node('p','v3-status','Private PDF inspection unavailable. Check Drive authorization and file permissions.'))}finally{check.disabled=false}
+    };
     table(result,['Milestone','Status','Action'],p.milestones.map(m=>[m.label,label(m.status),m.status==='pending'?run('Start',{action:'milestone',orderId,expectedRevision:p.revision,milestoneId:m.id,status:'in_progress'}):m.status==='in_progress'?run('Complete',{action:'milestone',orderId,expectedRevision:p.revision,milestoneId:m.id,status:'completed'}):'Completed']));
     const transitions={confirmed:['in_progress'],in_progress:['awaiting_customer','delivered'],awaiting_customer:['in_progress','delivered'],delivered:['closed'],closed:[]};
     for(const status of transitions[p.status]||[]){if(status==='delivered'&&!p.milestones.every(m=>m.status==='completed'))continue;result.append(run('Set '+label(status),{action:'projectStatus',orderId,expectedRevision:p.revision,status}))}
@@ -162,7 +180,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
     issue.onclick=async()=>{issue.disabled=true;try{const v=await call({action:'issue',projectId:p.projectId});const output=node('input');output.readOnly=true;output.value=location.origin+v.path;output.setAttribute('aria-label','One-time private guest link');result.append(node('p','','Share privately with the verified customer. Link expires in 15 minutes.'),output);output.select()}catch{result.append(node('p','v3-status','Guest link unavailable.'))}finally{issue.disabled=false}};
     const revoke=node('button','','Revoke guest access');revoke.type='button';revoke.onclick=async()=>{if(!confirm('Revoke all guest access to this project?'))return;revoke.disabled=true;try{await call({action:'revoke',projectId:p.projectId});await review(orderId)}catch{result.append(node('p','v3-status','Revocation not confirmed.'))}finally{revoke.disabled=false}};
     result.append(issue,revoke);
-   }catch{if(result.isConnected)result.replaceChildren(node('p','v3-status','Project review unavailable. Verify payment reference, recent Founder MFA and staging configuration.'))}
+   }catch{if(result.isConnected&&sequence===reviewSequence)result.replaceChildren(node('p','v3-status','Project review unavailable. Verify payment reference, recent Founder MFA and staging configuration.'))}
   }
   form.onsubmit=async e=>{e.preventDefault();if(load.disabled)return;load.disabled=true;try{await review(order.value.trim())}finally{load.disabled=false}};
  }

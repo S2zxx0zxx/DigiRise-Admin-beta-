@@ -1,6 +1,6 @@
 import {FinanceError,principal} from './finance.mjs';
 import {isolatedStaging} from './staging.mjs';
-import {makeGuestToken,hashGuestToken,projectIdFor,issueGuestGrant,onboardGuestProject,exchangeGuestGrant,revokeGuestAccess,logoutGuest,guestView,guestDocument,guestSessionSeconds,founderProjectView,advanceGuestProject} from './guest-access.mjs';
+import {makeGuestToken,hashGuestToken,projectIdFor,issueGuestGrant,onboardGuestProject,exchangeGuestGrant,revokeGuestAccess,logoutGuest,guestView,guestDocument,guestSessionSeconds,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument} from './guest-access.mjs';
 const COOKIE='__Host-digirise_guest';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -20,7 +20,7 @@ function body(req){
  const length=Number(req.headers?.['content-length']||0);if(!Number.isSafeInteger(length)||length<0||length>2048)fail(413,'BODY_TOO_LARGE');
  try{const text=typeof req.body==='string'?req.body:JSON.stringify(req.body);if(!text||Buffer.byteLength(text)>2048)fail(413,'BODY_TOO_LARGE');return JSON.parse(text)}catch(e){if(e instanceof FinanceError)throw e;fail(400,'INVALID_JSON')}
 }
-export function guestHandler({env=process.env,getProvider,getPdf,now=Date.now,generate=makeGuestToken}){
+export function guestHandler({env=process.env,getProvider,getPdf,inspectPdf,now=Date.now,generate=makeGuestToken}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store, max-age=0');res.setHeader('Vary','Cookie, Authorization');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; sandbox");
   const reply=(code,data)=>res.status(code).json(data);
@@ -68,12 +68,25 @@ export function guestHandler({env=process.env,getProvider,getPdf,now=Date.now,ge
    const isReview=exact(value,['action','orderId'])&&value.action==='review';
    const isMilestone=exact(value,['action','orderId','expectedRevision','milestoneId','status'])&&value.action==='milestone';
    const isProgress=exact(value,['action','orderId','expectedRevision','status'])&&value.action==='projectStatus';
-   if(!isOnboard&&!isIssue&&!isRevoke&&!isReview&&!isMilestone&&!isProgress)fail(400,'INVALID_GUEST_ACTION');
+   const isDocReview=exact(value,['action','orderId','expectedRevision','fileId','title','kind'])&&value.action==='reviewDocument';
+   const isDocPublish=exact(value,['action','orderId','expectedRevision','fileId','title','kind','expectedSha256','confirmed'])&&value.action==='publishDocument';
+   const isDocWithdraw=exact(value,['action','orderId','expectedRevision','documentId'])&&value.action==='withdrawDocument';
+   if(!isOnboard&&!isIssue&&!isRevoke&&!isReview&&!isMilestone&&!isProgress&&!isDocReview&&!isDocPublish&&!isDocWithdraw)fail(400,'INVALID_GUEST_ACTION');
    const bearer=req.headers?.authorization;if(typeof bearer!=='string'||bearer.length>8192||!/^Bearer [A-Za-z0-9._-]+$/.test(bearer))fail(401,'AUTH_REQUIRED');
    await p.rate('founder',now(),60);
    let decoded;try{decoded=await p.verify(bearer.slice(7))}catch{fail(401,'AUTH_REQUIRED')}
    const actor=principal(decoded,env.DR_FOUNDER_UID,now());
    if(isReview)return reply(200,founderProjectView(await p.read(),actor,value.orderId));
+   if(isDocWithdraw){const state=await p.atomic(s=>withdrawProjectDocument(s,actor,value,now()));return reply(200,founderProjectView(state,actor,value.orderId))}
+   if(isDocReview||isDocPublish){
+    if(env.DR_OS_V3_GUEST_DRIVE_ENABLED!=='1'||typeof inspectPdf!=='function')fail(503,'DOCUMENT_UNAVAILABLE');
+    reviewProjectDocument(await p.read(),actor,value);
+    if(isDocPublish&&(value.confirmed!==true||typeof value.expectedSha256!=='string'||!/^[a-f0-9]{64}$/.test(value.expectedSha256)))fail(400,'INVALID_DOCUMENT');
+    await p.rate('documentReview',now(),15);
+    const metadata=await inspectPdf(value.fileId);
+    if(isDocReview)return reply(200,{byteLength:metadata.byteLength,sha256:metadata.sha256,mimeType:metadata.mimeType});
+    const state=await p.atomic(s=>publishProjectDocument(s,actor,value,metadata,now()));return reply(200,founderProjectView(state,actor,value.orderId));
+   }
    if(isMilestone||isProgress){const state=await p.atomic(s=>advanceGuestProject(s,actor,value,now()));return reply(200,founderProjectView(state,actor,value.orderId))}
    if(isOnboard){await p.atomic(s=>onboardGuestProject(s,actor,value.orderId,now()));return reply(200,{status:'project_confirmed',projectId:projectIdFor(value.orderId)})}
    if(isRevoke){await p.atomic(s=>revokeGuestAccess(s,actor,value.projectId,now()));return reply(200,{status:'revoked'})}

@@ -5,9 +5,9 @@ import {reserveCheckout,checkoutAttempt,finishCheckout,holdCheckout,checkoutResu
 import {checkoutHandler} from '../server/checkout-http.mjs';
 import {createTestOrder} from '../server/checkout-razorpay.mjs';
 import {reconcileProviderPayment} from '../server/razorpay-evidence.mjs';
-import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject} from '../server/guest-access.mjs';
+import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument} from '../server/guest-access.mjs';
 import {guestHandler} from '../server/guest-http.mjs';
-import {readGuestPdf} from '../server/guest-drive.mjs';
+import {readGuestPdf,inspectGuestPdf} from '../server/guest-drive.mjs';
 const NOW=Date.now(), founder={role:'founder',uid:'F1',recent:true},partner={role:'partner',uid:'A1',recent:true};
 const fixture=()=>({
  schemaVersion:1,enabled:true,migrationAccepted:true,checkoutEnabled:true,guestAccess:{enabled:true},
@@ -204,4 +204,32 @@ test('project HTTP controls require founder and reject stale revisions',async()=
  const c={action:'milestone',orderId:'order_TEST1',expectedRevision:0,milestoneId:'Scope',status:'in_progress'};
  assert.equal((await send(c)).code,200);assert.equal((await send(c)).code,409);
  assert.equal((await send({action:'review',orderId:'order_TEST1'})).body.revision,1);
+});
+
+test('document publication is explicit, revision-bound, verified-byte-bound, globally single-project and withdrawable',()=>{
+ let s=paid(paid(fixture(),1),2);s=onboardGuestProject(s,founder,'order_TEST1',NOW+2);s=onboardGuestProject(s,founder,'order_TEST2',NOW+2);
+ const c={orderId:'order_TEST1',expectedRevision:0,fileId:'privateFixture123',title:'Reviewed invoice',kind:'invoice'};
+ const metadata={fileId:c.fileId,mimeType:'application/pdf',byteLength:20,sha256:'a'.repeat(64)};
+ err(()=>reviewProjectDocument(s,partner,c),'ROLE_FORBIDDEN');
+ assert.equal(reviewProjectDocument(s,founder,c).id,pid(1));
+ err(()=>publishProjectDocument(s,founder,{...c,confirmed:true,expectedSha256:'b'.repeat(64)},metadata,NOW+3),'DOCUMENT_REVIEW_CHANGED');
+ err(()=>publishProjectDocument(s,founder,{...c,confirmed:false,expectedSha256:metadata.sha256},metadata,NOW+3),'DOCUMENT_REVIEW_CHANGED');
+ s=publishProjectDocument(s,founder,{...c,confirmed:true,expectedSha256:metadata.sha256},metadata,NOW+3);
+ const d=founderProjectView(s,founder,'order_TEST1').documents[0];assert.equal(d.active,true);assert.equal(Object.hasOwn(d,'driveFileId'),false);
+ err(()=>reviewProjectDocument(s,founder,{...c,orderId:'order_TEST2'}),'DOCUMENT_FILE_ALREADY_BOUND');
+ s=issueGuestGrant(s,founder,pid(1),hash(1),NOW+4);s=exchangeGuestGrant(s,hash(1),hash(2),NOW+5);
+ assert.equal(guestDocument(s,hash(2),d.id,NOW+6).sha256,metadata.sha256);
+ err(()=>withdrawProjectDocument(s,founder,{orderId:'order_TEST1',expectedRevision:0,documentId:d.id},NOW+7),'PROJECT_REVIEW_CHANGED');
+ s=withdrawProjectDocument(s,founder,{orderId:'order_TEST1',expectedRevision:1,documentId:d.id},NOW+7);
+ assert.deepEqual(guestView(s,hash(2),NOW+8).documents,[]);
+ err(()=>guestDocument(s,hash(2),d.id,NOW+8),'DOCUMENT_UNAVAILABLE');
+});
+test('Drive document inspection derives digest and size from bounded provider bytes',async()=>{
+ const bytes=Buffer.from('%PDF-1.7\nprivate fixture'),fileId='privateFixture123';
+ const meta={id:fileId,mimeType:'application/pdf',size:String(bytes.length),trashed:false,capabilities:{canDownload:true},permissions:[{type:'user',role:'owner'}]};
+ const fetcher=async url=>url.includes('alt=media')?new Response(bytes,{headers:{'Content-Type':'application/pdf'}}):new Response(JSON.stringify(meta));
+ const credential='fixture_token_not_real';
+ const d=await inspectGuestPdf({credential,fileId,fetcher});assert.deepEqual(d,{fileId,mimeType:'application/pdf',byteLength:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+ assert.deepEqual(await readGuestPdf({credential,doc:d,fetcher}),bytes);
+ meta.permissions.push({type:'domain',role:'reader'});await assert.rejects(inspectGuestPdf({credential,fileId,fetcher}));
 });
