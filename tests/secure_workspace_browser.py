@@ -24,7 +24,7 @@ with sync_playwright() as p:
   context.route("**/*",route)
   page.goto(base+"identity.html")
   page.get_by_role("heading",name="Account access unavailable").wait_for()
-  page.evaluate("""async()=>{const {mountWorkspace}=await import('./js/secure-workspace.mjs');await mountWorkspace({auth:{currentUser:{getIdToken:async()=> 'fixture-token',email:'fixture@example.invalid'}},requestIdentity:async()=>({}),role:'partner',exit:async()=>{}})}""")
+  page.evaluate("""async()=>{const {mountWorkspace}=await import('./js/secure-workspace.mjs');await mountWorkspace({auth:{currentUser:{getIdToken:async()=> 'fixture-token',email:'fixture@example.invalid'}},requestIdentity:async(view,body)=>{if(body?.type==='requestAccountDeletion'){window.fixtureDeletion={status:'requested',requestedAt:1};return {request:window.fixtureDeletion}}if(view==='account-deletion')return {request:window.fixtureDeletion||null};return {}},role:'partner',exit:async()=>{}})}""")
   assert page.get_by_role("heading",name="Overview").is_visible()
   assert page.get_by_text("Available commission").is_visible()
   if width==390:page.get_by_role("button",name="Open navigation").click()
@@ -43,6 +43,12 @@ with sync_playwright() as p:
   assert len(writes)==1
   assert page.get_by_label("Display name").input_value()=="Updated fixture"
   assert page.get_by_role("button",name="Save workspace settings").count()==0
+  page.once("dialog",lambda dialog:dialog.accept())
+  page.get_by_role("button",name="Request account and data deletion").click()
+  page.get_by_text("Deletion request recorded. No erasure confirmed.").wait_for()
+  assert page.evaluate("window.fixtureDeletion.status==='requested'")
+  assert page.get_by_role("button",name="Request account and data deletion").count()==0
+
   assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
   page.screenshot(path=f"artifacts/secure-profile-{width}.png",animations="disabled")
   context.close()

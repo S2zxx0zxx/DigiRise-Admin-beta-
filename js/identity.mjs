@@ -73,15 +73,31 @@ async function afterLogin(){
  if(mode==='founder'){
   if(value.role!=='founder'){await sdk.signOut(auth);render('access-denied');return}
   if(await mountWorkspace({auth,requestIdentity:request,role:'founder',sessionActions:workspaceSessionActions(),exit:reason=>leaveWorkspace('founder',reason)}))return;
-  render('founder-applications');await refreshQueue();return;
+  render('founder-applications');await refreshQueue();await showSelfDeletion();return;
  }
  if(value.role==='founder'){await sdk.signOut(auth);render('access-denied');return}
  if(value.role==='partner'&&await mountWorkspace({auth,requestIdentity:request,role:'partner',sessionActions:workspaceSessionActions(),exit:reason=>leaveWorkspace('partner',reason)}))return;
- if(!value.application&&value.role==='applicant'){render('apply');return}
+ if(!value.application&&value.role==='applicant'){render('apply');await showSelfDeletion();return}
  render('application-status');
  const a=value.application;
  if(a)message(({pending:'Application pending founder review.',approved_pending_provisioning:'Approved. Secure workspace provisioning is pending.',rejected:'Application was not approved.',provisioned:'Verified account provisioned. Sign in again to access the workspace.'})[a.status]||'Contact authorized support for your application status.');
  else message('Your partner account is verified. The secure partner workspace is not yet connected.');
+ await showSelfDeletion();
+}
+async function showSelfDeletion(){
+ const subject=auth?.currentUser,openedScreen=screen;
+ let response;try{response=await request('account-deletion')}catch{return}
+ if(!subject||auth.currentUser!==subject||screen!==openedScreen||!['apply','application-status','founder-applications'].includes(screen))return;
+ if(!response||!Object.hasOwn(response,'request'))return;
+ const r=response.request;
+ if(r){const note=document.createElement('p');note.textContent=r.status==='under_review'?'Account deletion request under review. No data has been erased.':'Account deletion request received. No data has been erased.';actions.append(note);return}
+ button('Request account and data deletion',async()=>{
+  if(auth.currentUser!==subject||screen!==openedScreen)return;
+  if(!confirm('Submit an account and data deletion request for authorized review? This does not immediately delete your account or records. Recent sign-in is required.'))return;
+  const result=await request('',{type:'requestAccountDeletion'});
+  if(!['requested','under_review'].includes(result?.request?.status))throw Error('Unverified');
+  await afterLogin();message('Your account deletion request is recorded for review. No data has been erased.');
+ });
 }
 async function refreshQueue(){
  const value=await request('applications'),list=el('applications');list.replaceChildren();list.hidden=false;

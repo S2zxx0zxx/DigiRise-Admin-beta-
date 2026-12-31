@@ -504,6 +504,37 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     }
     security.append(node('p','','Lost authenticator access requires verified recovery through authorized support. No MFA bypass.'));
     if(d.settings.supportEmail)security.append(node('p','','Internal support: '+d.settings.supportEmail));
+    // Optional private request intake; not an account erasure operation.
+    let deletion;try{deletion=await requestIdentity('account-deletion')}catch{}
+    if(!still())return;
+    if(deletion&&Object.hasOwn(deletion,'request')){
+     const privacy=card('Account and data deletion');
+     privacy.append(node('p','','Submitting a request starts authorized review. It does not erase data, revoke access or alter financial records.'));
+     if(deletion.request)privacy.append(node('p','v3-status',deletion.request.status==='under_review'?'Deletion request under review. No erasure confirmed.':'Deletion request received. No erasure confirmed.'));
+     else{
+      const requestButton=node('button','','Request account and data deletion');requestButton.type='button';
+      requestButton.onclick=async()=>{
+       if(!still())return;
+       if(!confirm('Submit a request for your own account and data deletion? Nothing is erased now. Recent sign-in is required.'))return;
+       requestButton.disabled=true;
+       try{const r=await requestIdentity('',{type:'requestAccountDeletion'});if(!['requested','under_review'].includes(r?.request?.status))throw Error('Unverified');if(still()){requestButton.remove();privacy.append(node('p','v3-status','Deletion request recorded. No erasure confirmed.'))}}
+       catch{if(still())message('Request not confirmed. Sign in again before retrying.')}
+       finally{requestButton.disabled=false}
+      };
+      privacy.append(requestButton);
+     }
+     if(role==='founder'){
+      let queue;try{queue=await requestIdentity('account-deletion-review')}catch{}
+      if(!still())return;
+      if(queue&&Array.isArray(queue.requests)){
+       const review=card('Pending deletion request review');
+       review.append(node('p','','Acknowledgement only; does not remove an account, data, or records.'));
+       table(review,['Account reference','Requested','Action'],queue.requests.map(r=>[r.uid,new Date(r.requestedAt).toLocaleString(),action('Acknowledge for review',async()=>{if(confirm('Acknowledge the request for review only? No data is erased.')){await requestIdentity('',{type:'acknowledgeDeletionRequest',uid:r.uid})}})]));
+       if(queue.remaining)review.append(node('p','','Additional pending requests: '+queue.remaining));
+      }else privacy.append(node('p','','Sign in again with MFA to view pending requests.'));
+     }
+    }
+
    }
   }catch(e){if(still()){heading(current.textContent);message(e.status===429?'Workspace busy. Select this section again in a few seconds.':e.status===401?'Session expired. Sign out and sign in again.':'This data service is not available. No placeholder values are displayed.')}}
  }

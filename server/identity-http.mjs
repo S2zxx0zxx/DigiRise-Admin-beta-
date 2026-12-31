@@ -32,6 +32,23 @@ export function identityHandler({getProvider,env=process.env,now=Date.now}){
    const provider=await getProvider();
    let token;try{token=await provider.verify(bearer.slice(7))}catch{throw new FinanceError(401,'AUTH_REQUIRED')}
    const actor=identityActor(token,env.DR_FOUNDER_UID,now());
+   const deletionView=req.method==='GET'&&['account-deletion','account-deletion-review'].includes(req.query?.view);
+   const deletionCommand=req.method==='POST'&&['requestAccountDeletion','acknowledgeDeletionRequest'].includes(input.type);
+   if(deletionView||deletionCommand){
+    if(env.DR_OS_V3_DELETION_REQUEST_ENABLED!=='1')throw new FinanceError(503,'DELETION_REQUEST_NOT_ENABLED');
+    const age=now()/1000-token.auth_time,recent=Number.isFinite(age)&&age>=-30&&age<=300;
+    const stepped={...actor,recent};
+    if(req.method==='GET'&&req.query.view==='account-deletion'){
+     return reply(200,await provider.deletionStatus(stepped));
+    }
+    if(!recent)throw new FinanceError(403,'RECENT_AUTH_REQUIRED');
+    if(req.method==='GET'){
+     if(actor.role!=='founder')throw new FinanceError(403,'ROLE_FORBIDDEN');
+     return reply(200,await provider.deletionQueue(stepped));
+    }
+    if(input.type==='acknowledgeDeletionRequest'&&actor.role!=='founder')throw new FinanceError(403,'ROLE_FORBIDDEN');
+    return reply(200,await provider.mutateDeletion(stepped,input,now()));
+   }
    if(req.method==='GET')return reply(200,req.query?.view==='applications'?await provider.queue(actor):await provider.status(actor));
    if(input.type==='revokeSelfSessions'){
     const age=now()/1000-token.auth_time;

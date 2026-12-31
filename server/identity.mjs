@@ -12,6 +12,8 @@ export function parseIdentityCommand(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail(400,'INVALID_COMMAND');
  const keys=Object.keys(input).sort().join(',');
  if(input.type==='revokeSelfSessions'&&keys==='type')return {type:'revokeSelfSessions'};
+ if(input.type==='requestAccountDeletion'&&keys==='type')return {type:'requestAccountDeletion'};
+ if(input.type==='acknowledgeDeletionRequest'&&keys==='type,uid'&&id(input.uid))return {type:input.type,uid:input.uid};
  if(input.type==='apply'&&keys==='name,type'){
   if(typeof input.name!=='string')fail(400,'INVALID_NAME');
   const name=input.name.trim().replace(/\s+/g,' ');
@@ -53,6 +55,44 @@ export function applyIdentity(state,actor,input,timestamp){
   if(a?.status!=='pending')fail(409,'APPLICATION_NOT_PENDING');
   a.status=status;a.reviewedAt=timestamp;a.reviewedBy=actor.uid;
  }else fail(400,'INVALID_COMMAND');
+ if(Buffer.byteLength(JSON.stringify(next))>500_000)fail(503,'APPLICATION_CAPACITY_REACHED');
+ return next;
+}
+
+// Private request ledger, never an account erasure or access-revocation operation.
+const deletionSummary=a=>a?{status:a.status,requestedAt:a.requestedAt,...(a.reviewedAt!==undefined?{reviewedAt:a.reviewedAt}:{})}:null;
+export function deletionRequestView(state,actor){
+ ready(state);
+ if(!id(actor?.uid)||!['applicant','partner','founder'].includes(actor.role))fail(403,'ROLE_FORBIDDEN');
+ return {request:deletionSummary(own(state.deletionRequests,actor.uid))};
+}
+export function deletionRequestQueue(state,actor){
+ ready(state);
+ if(actor?.role!=='founder'||actor.recent!==true)fail(403,'RECENT_FOUNDER_AUTH_REQUIRED');
+ const queued=Object.entries(state.deletionRequests||{}).filter(([,r])=>r.status==='requested').sort((a,b)=>a[1].requestedAt-b[1].requestedAt);
+ return {requests:queued.slice(0,50).map(([uid,r])=>({uid,...deletionSummary(r)})),remaining:Math.max(0,queued.length-50)};
+}
+export function applyDeletionRequest(state,actor,input,timestamp){
+ ready(state);
+ if(!id(actor?.uid)||!['applicant','partner','founder'].includes(actor.role))fail(403,'ROLE_FORBIDDEN');
+ if(actor.recent!==true)fail(403,'RECENT_AUTH_REQUIRED');
+ if(!Number.isSafeInteger(timestamp)||timestamp<0)fail(500,'INVALID_TIME');
+ const c=parseIdentityCommand(input);
+ if(Buffer.byteLength(JSON.stringify(state))>500_000)fail(503,'APPLICATION_CAPACITY_REACHED');
+ const existing=own(state.deletionRequests,c.type==='requestAccountDeletion'?actor.uid:c.uid);
+ if(c.type==='requestAccountDeletion'&&existing){
+  if(['requested','under_review'].includes(existing.status))return state;
+  fail(409,'REQUEST_REVIEW_REQUIRED');
+ }
+ if(c.type==='acknowledgeDeletionRequest'){
+  if(actor.role!=='founder')fail(403,'RECENT_FOUNDER_AUTH_REQUIRED');
+  if(!existing)fail(404,'REQUEST_NOT_FOUND');
+  if(existing.status==='under_review')return state;
+  if(existing.status!=='requested')fail(409,'REQUEST_REVIEW_REQUIRED');
+ }else if(c.type!=='requestAccountDeletion')fail(400,'INVALID_COMMAND');
+ const next=structuredClone(state);next.deletionRequests??={};
+ if(c.type==='requestAccountDeletion')next.deletionRequests[actor.uid]={status:'requested',requestedAt:timestamp};
+ else next.deletionRequests[c.uid]={...existing,status:'under_review',reviewedAt:timestamp,reviewedBy:actor.uid};
  if(Buffer.byteLength(JSON.stringify(next))>500_000)fail(503,'APPLICATION_CAPACITY_REACHED');
  return next;
 }
