@@ -42,15 +42,21 @@ function parseForm(raw){
  for(const[k,v]of new URLSearchParams(raw)){if(!/^[a-zA-Z0-9_]{1,80}$/.test(k)||Object.hasOwn(result,k)||v.includes('\uFFFD')||/[\u0000-\u001f\u007f]/u.test(v))fail('PAYU_CALLBACK_INVALID');result[k]=v}
  return result;
 }
-export function validatePayuTestCallback(c,q,raw){
- const{key,salt}=config(c),b=binding(q),f=parseForm(raw);
- if(!exact(f.key,key)||!['success','failure','pending','userCancelled'].includes(f.status)||! /^[0-9a-f]{128}$/i.test(f.hash||''))fail('PAYU_CALLBACK_INVALID');
+// Authenticate the complete fixed synthetic envelope before any persisted state access.
+export function validatePayuTestCallbackEnvelope(c,raw){
+ const{key,salt}=config(c),f=parseForm(raw);
+ if(!exact(f.key,key)||!txn(f.txnid)||!['success','failure','pending','userCancelled'].includes(f.status)||! /^[0-9a-f]{128}$/i.test(f.hash||''))fail('PAYU_CALLBACK_INVALID');
  if(f.splitInfo||f.additionalCharges||f.additional_charges)fail('PAYU_CALLBACK_UNSUPPORTED');
+ const amountPaise=parseAmount(f.amount);if(amountPaise<=0)fail('PAYU_AMOUNT_INVALID');
+ const b=binding({txnid:f.txnid,currency:'INR',amountPaise,productinfo:'DigiRise sandbox quote',firstname:'Sandbox',email:'sandbox@example.invalid',phone:'9999999999'});
  for(const k of ['txnid','productinfo','firstname','email','udf1','udf2','udf3','udf4','udf5'])if(f[k]!==b[k])fail('PAYU_CALLBACK_BINDING_MISMATCH');
- if(parseAmount(f.amount)!==q.amountPaise)fail('PAYU_CALLBACK_BINDING_MISMATCH');
  const signature=hash([salt,f.status,'','','','','',f.udf5,f.udf4,f.udf3,f.udf2,f.udf1,f.email,f.firstname,f.productinfo,f.amount,f.txnid,f.key]);
  if(!exact(signature,f.hash.toLowerCase()))fail('PAYU_CALLBACK_SIGNATURE_INVALID',401);
- // The signed callback is only a signal to perform independent verification.
+ return {txnid:f.txnid,amountPaise,status:'verification_required'};
+}
+export function validatePayuTestCallback(c,q,raw){
+ const b=binding(q),envelope=validatePayuTestCallbackEnvelope(c,raw);
+ if(envelope.txnid!==b.txnid||envelope.amountPaise!==q.amountPaise||b.productinfo!=='DigiRise sandbox quote'||b.firstname!=='Sandbox'||b.email!=='sandbox@example.invalid')fail('PAYU_CALLBACK_BINDING_MISMATCH');
  return {txnid:b.txnid,status:'verification_required'};
 }
 export function buildPayuTestVerifyRequest(c,q){

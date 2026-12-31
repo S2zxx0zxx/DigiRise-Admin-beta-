@@ -61,7 +61,9 @@ test('actual candidate HTTP/Worker transport: disabled, founder+scope, raw callb
  assert.equal((await f(post('payu-checkout',JSON.stringify(request),headers),env)).status,409);
  const ch={'content-type':'application/x-www-form-urlencoded'},raw=callback(result.form);
  assert.equal((await f(post('payu-callback',raw+'&txnid='+txn,ch),env)).status,400);assert.equal(calls,0);
- assert.equal((await f(post('payu-callback',raw.replace(txn,'drp_aaaaaaaaaaaaaaaaaaaa'),ch),env)).status,409);assert.equal(calls,0);
+ const before=initializations,readBefore=reads;assert.equal((await f(post('payu-callback',raw.replace(txn,'drp_aaaaaaaaaaaaaaaaaaaa'),ch),env)).status,401);assert.equal(initializations,before);assert.equal(reads,readBefore);assert.equal(calls,0);
+ const unknown=callback({...result.form,fields:{...result.form.fields,txnid:'drp_aaaaaaaaaaaaaaaaaaaa'}});assert.equal((await f(post('payu-callback',unknown,ch),env)).status,409);assert.equal(calls,0);
+ assert.ok(!JSON.stringify(result).includes(env.DR_PAYU_TEST_MERCHANT_SALT));
  const confirmed=await f(post('payu-callback',raw,ch),env);assert.equal(confirmed.status,200);assert.equal((await confirmed.json()).status,'captured_review_required');assert.equal(calls,1);
  assert.equal((await f(post('payu-callback',raw,ch),env)).status,200);assert.equal(calls,1);assert.deepEqual(state.ledgers,root().ledgers);assert.equal(state.paymentEvidence,undefined);
 });
@@ -70,4 +72,24 @@ test('bounded test provider adapter permits only fixed sandbox verify, non-JSON/
  const fetcher=async(url,opts)=>{calls++;assert.equal(url,req.url);assert.equal(opts.redirect,'error');assert.equal(opts.method,'POST');assert.ok(opts.signal);return new Response('{"status":1}',{headers:{'content-type':'application/json'}})};
  assert.deepEqual(await verifyPayuTestRequest(req,fetcher),{status:1});await assert.rejects(verifyPayuTestRequest({...req,url:'https://secure.payu.in/merchant/postservice'},fetcher));assert.equal(calls,1);
  for(const response of [new Response('x'),new Response(' '.repeat(65537),{headers:{'content-type':'application/json'}}),new Response('{}',{status:500,headers:{'content-type':'application/json'}})])await assert.rejects(verifyPayuTestRequest(req,async()=>response));
+});
+
+import {assertPayuFirebaseScope,payuTestStore} from '../server/firebase-payu-test.mjs';
+test('real Firebase adapter refuses emulator flags from bindings or process, no SDK initialization for wrong scope',()=>{
+ assert.doesNotThrow(()=>assertPayuFirebaseScope(env,{}));
+ for(const k of ['FIREBASE_AUTH_EMULATOR_HOST','FIREBASE_DATABASE_EMULATOR_HOST']) {
+  assert.throws(()=>assertPayuFirebaseScope({...env,[k]:'127.0.0.1:9000'},{}));
+  assert.throws(()=>assertPayuFirebaseScope(env,{[k]:'127.0.0.1:9000'}));
+ }
+ assert.throws(()=>payuTestStore({...env,DR_FIREBASE_PROJECT_ID:'digirise-partner-os'}));
+ assert.throws(()=>payuTestStore({...env,DR_FIREBASE_SERVICE_ACCOUNT_JSON:'{"project_id":"wrong"}'}));
+});
+test('Worker explicit environment controls PayU route admission without leaking binding to legacy handlers',async()=>{
+ let initialized=0;const h=payuTestHandler({kind:'callback',env:{},getStore:async()=>{initialized++;throw Error('must not initialize on invalid hash')}});
+ let legacyArgs;
+ const f=createPortalFetch({'payu-callback':h,finance:async(...args)=>{legacyArgs=args.length;return args[1].status(200).json({ok:true})}},{enabled:()=>true});
+ const body=new URLSearchParams({key:env.DR_PAYU_TEST_MERCHANT_KEY,txnid:txn,amount:'24999.00',productinfo:'DigiRise sandbox quote',firstname:'Sandbox',email:'sandbox@example.invalid',udf1:'digirise-test',udf2:'',udf3:'',udf4:'',udf5:'',status:'success',hash:'a'.repeat(128)}).toString();
+ const req=()=>new Request(env.DR_PAYU_TEST_CALLBACK_ORIGIN+'/api/payu-callback',{method:'POST',body,headers:{'content-type':'application/x-www-form-urlencoded'}});
+ assert.equal((await f(req(),{})).status,503);assert.equal((await f(req(),env)).status,401);assert.equal(initialized,0);
+ await f(new Request(env.DR_PAYU_TEST_CALLBACK_ORIGIN+'/api/finance'),env);assert.equal(legacyArgs,2);
 });

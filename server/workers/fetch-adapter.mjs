@@ -43,7 +43,7 @@ export function createPortalFetch(handlers,{enabled=()=>false}={}){
    const webhook=name==='razorpay-webhook';let body;
    if(!webhook&&raw.length){try{body=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw)}catch{return error(400,'INVALID_JSON')}}
    const req={method:request.method,headers,query,body,async *[Symbol.asyncIterator](){if(raw.length)yield raw}};
-   const {facade,result}=responseFacade();await handlers[name](req,facade);const response=result();if(!(response instanceof Response))return error(503,'HANDLER_UNAVAILABLE');
+   const {facade,result}=responseFacade();await handlers[name](req,facade,...(name==='payu-checkout'||name==='payu-callback'?[env]:[]));const response=result();if(!(response instanceof Response))return error(503,'HANDLER_UNAVAILABLE');
    const output=new Headers(response.headers);for(const [k,v] of Object.entries(security))if(!output.has(k)||k==='Cache-Control')output.set(k,v);
    return new Response(response.body,{status:response.status,headers:output});
   }catch(e){return e instanceof TransportError?error(e.status,e.code):error(503,'HANDLER_UNAVAILABLE')}

@@ -3,7 +3,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {FinanceError} from './finance.mjs';
 import {isolatedDatabaseURL} from './staging.mjs';
 import {validateApprovedQuote,requireFounder,parseCheckoutRequest,checkoutAttempt} from './checkout-intent.mjs';
-import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,buildPayuTestVerifyRequest,verifiedPayuTestCapture} from './payu-test-core.mjs';
+import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,validatePayuTestCallbackEnvelope,buildPayuTestVerifyRequest,verifiedPayuTestCapture} from './payu-test-core.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:undefined;
 const exactId=x=>typeof x==='string'&&/^drp_[a-f0-9]{20}$/.test(x);
@@ -62,6 +62,7 @@ export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now
   },
   async reconcile(txn,raw){
    const c=payuTestAdmission(env);if(!exactId(txn))fail(400,'PAYU_ATTEMPT_INVALID');
+   if(validatePayuTestCallbackEnvelope(c.config,raw).txnid!==txn)fail(400,'PAYU_ATTEMPT_INVALID');
    const a=validateAttempt(await store.read(),txn,c,now()),b=binding(a);
    validatePayuTestCallback(c.config,b,raw);
    if(a.status==='captured_review_required')return {status:a.status,txnid:txn};

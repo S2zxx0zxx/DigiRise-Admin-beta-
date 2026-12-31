@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,buildPayuTestVerifyRequest,verifiedPayuTestCapture} from '../server/payu-test-core.mjs';
 const c={mode:'test',key:'fixture_test_key',salt:'fixture_secret_never_use',approvedOrigin:'https://isolated-staging.digiriseindia.tech'};
-const q={txnid:'drp_0123456789abcdef0123',currency:'INR',amountPaise:2499900,productinfo:'DigiRise test quote',firstname:'Synthetic',email:'synthetic@example.invalid',phone:'9999999999'};
+const q={txnid:'drp_0123456789abcdef0123',currency:'INR',amountPaise:2499900,productinfo:'DigiRise sandbox quote',firstname:'Sandbox',email:'sandbox@example.invalid',phone:'9999999999'};
 const origin='https://isolated-staging.digiriseindia.tech';
 const h=s=>createHash('sha512').update(s).digest('hex');
 const form=()=>buildPayuTestForm(c,q,origin);
