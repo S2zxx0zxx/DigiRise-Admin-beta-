@@ -22,3 +22,93 @@ Dependency-free Firebase scope validation is exercised before SDK installation (
 
 ## Noncapture review lifecycle
 Official PayU statuses distinguish captured from bank authorization, pending, failed, cancelled and abandoned attempts: https://docs.payu.in/reference/payment-state-explanations and https://docs.payu.in/docs/payu-hosted-checkout-faqs . These descriptions do not establish a universal irrevocable finality/reversal guarantee. A matching authenticated callback followed by a matching independent Verify Payment observation of supported noncapture status is recorded in bounded immutable observation history (eight distinct observations maximum) and exposes a Founder review lock. An unknown/not-found/malformed/contradictory response remains unresolved and does not release the lock. A later exact matching independently captured observation may advance the same transaction to captured review, preserving prior observations; another payment identity cannot replace it. No automatic retry, reissue, alternative gateway, release, refund, reversal, commission, accounting or project action is supported. Recovery/reversal acceptance requires provider-proven terminal semantics and an owner-approved policy; no real provider calls or payment acceptance from this source change.
+
+## Private sandbox website handoff candidate (not live; no customer link)
+The existing Founder quote review can optionally reserve **one** synthetic
+PayU sandbox attempt and return a short-lived private handoff link. It is not
+the customer portal or a public payment link. The ordinary Founder preview
+remains local-only and does not reserve anything. The extra action is visible
+only when the server selects PayU, verifies the exact isolated staging host and
+recent Founder identity, and both the additional runtime and persisted handoff
+flags are explicitly enabled. Selected-but-unavailable PayU no longer displays
+actionable legacy create/recover/link controls; historic legacy evidence remains
+readable.
+
+New route `/api/payu-handoff` is POST-only, bounded, same-origin and disabled
+by default. Preparation locks the exact immutable approved catalog quote,
+requires its approving Founder, and preserves cross-provider guards. A
+one-time grant is signed in a distinct context (merchant, key digest, project,
+origin and purpose) and only its hash is persisted; incorrect signatures are
+rejected before Firebase initialization. The dedicated handoff page removes
+the fragment before requests, exchanges the grant for a short-lived
+HttpOnly/Secure/SameSite=Strict host-only session, and exposes only a synthetic
+amount/reference and review status. An exact session can obtain a single
+server-generated sandbox form; duplicate or expired access cannot issue a new
+form. The browser form expires locally after at most three minutes; a
+previously exposed sandbox hash cannot be remotely revoked by the page. The
+page never auto-submits. It requires an explicit second click to
+POST the exact test-only fields to `https://test.payu.in/_payment`; no
+merchant salt, real customer data, real payment, customer notification or
+provider SDK is required for source verification. The authenticated workspace
+and historic Razorpay CSP are unchanged; the distinct handoff page has a
+strict test-endpoint-only form policy and network-only navigation. A failed,
+abandoned or response-uncertain handoff remains locked for review, not an
+automatic reissue, ledger credit, project creation or paid claim.
+
+Required one-time staging inputs, **not yet configured**: original PayU test
+admission values, a separate cryptographically random
+`DR_PAYU_TEST_HANDOFF_SECRET` (minimum 32 characters; not merchant key or
+salt), `DR_OS_V3_PAYU_TEST_HANDOFF_ENABLED=1`, and the isolated trusted root
+`payuTestHandoffEnabled=true`, in addition to exact project/service account
+and all existing admission flags. Real staging owner approval, independent
+per-IP/distributed ingress limits, secure secret binding, actual test
+credentials/provenance, real callback/reversal/reconciliation verification
+and exact browser access remain essential before enabling. Never use the
+FinCo merchant, production database or live endpoints. The protected
+sandbox route cannot become live merely by changing env flags.
+
+Production customer checkout requires separately approved merchant/legal
+website identity, policy pages/terms, settlement/fee and refund policy,
+a live-only credential scope and provider adapter independently designed and
+reviewed for approved customer identity/authorization, trusted signed
+callbacks, one-order idempotency, reconciliation, refunds/chargebacks,
+commission/credit/project admission and failure recovery. None of those may
+be inferred from PayU's website approval or from synthetic tests. The existing
+legacy artifact/history remains unchanged. No merchant request, production
+deploy, credentials, payment or merge performed in this source tranche.
+
+Verification: dependency-free tests cover exact approved quote, scoped
+Founder issuance, default disabled, signed grant/session, replay, mismatched
+origin/merchant/quote/amount, expiry, role, one preparation and no ledger
+mutation; browser form validator rejects live endpoints and injected fields.
+Hosted CI adds an intercepted Chromium fixture for 390/1440 widths. The local
+Chromium wrapper exists but its binary was absent; local actual browser
+execution is not claimed.
+
+## First collection after PayU approval (operator checklist)
+1. Independently verify DigiRise's actual Live merchant/domain activation,
+   Payment Links entitlement and agreed fees/settlement terms before accepting
+   payment. Keep FinCo completely separate. Provider website approval alone
+   does not prove every payment product is active.
+2. Use the existing owner-approved immutable quote/version and documented
+   customer acceptance for each collection. Bind its exact INR amount to the
+   agreed milestone: one-off 50/30/20 **only where the written agreement says
+   so**, and managed monthly advance only under its approved terms. No invented
+   tariffs, installments, taxes or milestone amounts.
+3. For the initial no-code Payment Links option, create one active, fixed-amount
+   collection path per approved milestone with a unique opaque reference,
+   bounded expiry, single-use / one successful payment, no partial payment,
+   no automatic sharing or parallel PayU Hosted Checkout path. Check the exact
+   account supports those controls before using a link. Never create a second
+   link for an uncertain result; independently verify and reconcile the first.
+4. Record provider transaction/reference, capture and fees in reconciliation
+   review. Capture is not settlement, commission, invoice issuance or proof
+   that a project is activated. Confirm settlement independently and apply the
+   existing approved financial/commission policy only through reviewed ledger
+   transitions; preserve reversals/refunds and historical evidence.
+5. Keep Payment Links API client ID/client secret separate from Hosted Checkout
+   merchant key/salt and from the sandbox handoff secret. Bind only verified
+   correct-environment credentials using protected entry; never put any secret
+   in source, a browser, logs or CI. Test callbacks, unknown/duplicate/failed/
+   cancellation/reversal cases and actual reconciliation before customer-facing
+   live activation. No live link, send or payment was created in this work.

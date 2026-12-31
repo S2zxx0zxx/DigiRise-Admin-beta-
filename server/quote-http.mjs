@@ -3,7 +3,7 @@ import {requireFounder} from './checkout-intent.mjs';
 import {isolatedStaging} from './staging.mjs';
 import {CATALOG_SHA} from './catalog/approved-catalog.mjs';
 import {parseQuoteCommand,quoteContext,quotePreview,quoteCommand,quoteCommandResult} from './quote-approval.mjs';
-import {payuTestAdmission} from './payu-test-checkout.mjs';
+import {payuTestAdmission,payuTestHandoffAdmission} from './payu-test-checkout.mjs';
 import {parseDraftCommand,commercialDocumentDraft} from './commercial-documents.mjs';
 const MAX_BODY=24_576;
 function sandboxPreviewAdmitted(env,req){
@@ -32,7 +32,7 @@ export function quoteHandler({env=process.env,getProvider,writeDraft,now=Date.no
    }
    const provider=await getProvider();let token;try{token=await provider.verify(bearer.slice(7))}catch{throw new FinanceError(401,'AUTH_REQUIRED')}
    const actor=principal(token,env.DR_FOUNDER_UID,now());requireFounder(actor);
-   if(req.method==='GET')return reply(200,quoteContext(await provider.read(),actor,req.query.leadId,now(),{payuPreview:sandboxPreviewAdmitted(env,req)}));
+   if(req.method==='GET'){const payuPreview=sandboxPreviewAdmitted(env,req);let payuHandoff=false;if(payuPreview){try{payuTestHandoffAdmission(env);payuHandoff=true}catch{}}return reply(200,quoteContext(await provider.read(),actor,req.query.leadId,now(),{payuPreview,payuHandoff,payuSelected:env.DR_OS_V3_PAYU_TEST_ENABLED==='1'}));}
    if(['previewDocumentDraft','writeDocumentDraft'].includes(input.action)){
     const draft=commercialDocumentDraft(await provider.read(),actor,input,now());
     if(input.action==='previewDocumentDraft')return reply(200,draft);

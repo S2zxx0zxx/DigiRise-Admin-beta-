@@ -6,8 +6,8 @@ const admin=[['overview','Founder Command Center','⌂'],['applications','Partne
 const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['rewards','Rewards','☆'],['calculator','Calculator','▥'],['resources','Resources','▧'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
 const label=s=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
 function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a positive decimal with at most two places.');const [a,b='']=x.split('.');const n=BigInt(a)*BigInt(scale)+BigInt(b.padEnd(2,'0'));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Amount too large.');return Number(n)}
-// Local-only Founder sandbox display; no form, link, API call or automatic submit.
-export function renderPayuTestCheckout(role,checkout,quote){
+// Founder-local preview; separately admitted synthetic handoff issues a one-time private link, never auto-submits.
+export function renderPayuTestCheckout(role,checkout,quote,actions){
     if(role!=='founder'||!checkout||!(checkout.payuPreview===true||String(checkout.status).startsWith('payu_test_')))return null;
  const controls=node('section');
      controls.append(node('h4','','PayU sandbox checkout · revision '+quote.revision));
@@ -20,8 +20,24 @@ export function renderPayuTestCheckout(role,checkout,quote){
       controls.append(node('p','','Sandbox preview only. No order or transaction is created.'));
       const preview=node('button','','Review PayU sandbox preview');preview.type='button';preview.onclick=()=>{
        controls.querySelector('[data-payu-preview]')?.remove();const output=node('section');output.setAttribute('data-payu-preview','');output.setAttribute('role','status');
-       output.append(node('p','','Approved test amount: '+money(quote.amountPaise)),node('p','','Synthetic identity only. No payment is submitted. Hosted checkout remains unavailable until separately authorized and verified.'));controls.append(output);
+       output.append(node('p','','Approved test amount: '+money(quote.amountPaise)),node('p','','Synthetic identity only. No payment is submitted. Any hosted sandbox handoff requires its own explicit authorization; customer checkout remains unavailable.'));controls.append(output);
       };controls.append(preview);
+      if(checkout.payuHandoff===true&&typeof actions?.issue==='function'){
+       const prepare=node('button','','Prepare private PayU sandbox handoff');prepare.type='button';
+       prepare.onclick=async()=>{
+        if(prepare.disabled||!confirm('Reserve one synthetic sandbox attempt for this approved quote? No real payment or customer link will be created. The quote stays locked for independent review.'))return;
+        prepare.disabled=true;
+        try{
+         const result=await actions.issue(),u=new URL(result.url);
+         if(result.status!=='sandbox_handoff_created'||!Number.isSafeInteger(result.expiresInSeconds)||result.expiresInSeconds<=0||result.expiresInSeconds>900||u.protocol!=='https:'||u.origin!==location.origin||!u.hostname.endsWith('.digiriseindia.tech')||u.hostname==='www.digiriseindia.tech'||!/(?:^|[.-])(?:staging|test|sandbox)(?:[.-]|$)/.test(u.hostname)||u.pathname!=='/payu-test-handoff.html'||u.search||u.username||u.password||!/^#[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(u.hash))throw Error('Invalid sandbox handoff');
+         if(!controls.isConnected)return;
+         const output=node('input');output.readOnly=true;output.value=u.href;output.setAttribute('aria-label','Private synthetic sandbox handoff link');controls.append(output,node('p','v3-status','Copy this short-lived one-time link for your own synthetic test only. Do not send to customers. No payment submitted; quote locked for review.'));
+         output.select();
+        }catch{controls.append(node('p','v3-status','Handoff could not be confirmed. Reload the authorized quote review; do not issue a replacement or retry a payment.'));
+         // A lost response may follow a committed reservation: do not re-enable.
+        }
+       };controls.append(prepare);
+      }
      }else controls.append(node('p','v3-status','Sandbox checkout unavailable. Review required.'));
  return controls;
 
@@ -140,7 +156,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     if(q.status==='approved')details.append(documentDraftControls(q,'proposal'),documentDraftControls(q,'tax_invoice_draft'));
     if(q.checkout?.paymentStatus==='verified')details.append(documentDraftControls(q,'receipt'));
     const checkout=q.checkout;if(!checkout)continue;
-    const payuControls=renderPayuTestCheckout(role,checkout,q);if(payuControls){box.append(payuControls);continue}
+    const payuControls=renderPayuTestCheckout(role,checkout,q,{issue:()=>api('payu-handoff',{body:{action:'issue',quoteId:q.id,revision:q.revision}})});if(payuControls){box.append(payuControls);continue}
     const controls=node('section');
     controls.append(node('h4','','Test checkout · revision '+q.revision),node('p','','Order status: '+label(checkout.status)));
     const execute=(caption,fn)=>{const b=node('button','',caption);b.type='button';b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await fn()}catch{notify('Checkout action not completed. Reload the authorized review before retrying.')}finally{b.disabled=false}};return b};

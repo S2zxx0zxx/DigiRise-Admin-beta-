@@ -24,15 +24,16 @@ function validateAttempt(state,txn,c,now){
  if(digest(canonical(q))!==a.quoteDigest||checkoutAttempt(state,q.id)||Object.values(state.checkoutAttempts||{}).some(x=>x.quote?.leadReference===q.leadReference)||Object.values(state.checkoutOrders||{}).some(o=>o.quoteId===q.id||o.leadReference===q.leadReference))fail(409,'PAYU_QUOTE_CHANGED_REVIEW_REQUIRED');
  return a;
 }
-function reserve(state,actor,input,txn,nonce,c,now){
+function reserve(state,actor,input,txn,nonce,c,now,handoff){
  ready(state);requireFounder(actor);
  if(actor.uid!==c.founder||!exactId(txn)||typeof nonce!=='string'||!nonce)fail(403,'PAYU_ATTEMPT_FORBIDDEN');
  const request=parseCheckoutRequest(input);if(request.providerOrderId)fail(400,'INVALID_CHECKOUT_COMMAND');
  const q=validateApprovedQuote(state,request.quoteId,request.revision,now);
+ if(handoff&&(state.payuTestHandoffEnabled!==true||q.approvalSource!=='founder_catalog_v1'))fail(503,'PAYU_HANDOFF_NOT_READY');
  if(q.approvedBy!==actor.uid||checkoutAttempt(state,q.id)||Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference)||Object.values(state.checkoutOrders||{}).some(o=>o.quoteId===q.id||o.leadReference===q.leadReference)||Object.values(state.payuTestAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))fail(409,'PAYU_QUOTE_LOCKED');
  if(own(state.payuTestAttempts,txn))fail(409,'PAYU_ATTEMPT_CONFLICT');
  const next=structuredClone(state);next.payuTestAttempts??={};
- next.payuTestAttempts[txn]={txnid:txn,provider:'payu_test',merchant:c.merchant,keyDigest:c.keyDigest,project:c.project,origin:c.origin,quote:structuredClone(q),quoteDigest:digest(canonical(q)),nonce,status:'form_reserved',createdAt:now};
+ next.payuTestAttempts[txn]={txnid:txn,provider:'payu_test',merchant:c.merchant,keyDigest:c.keyDigest,project:c.project,origin:c.origin,quote:structuredClone(q),quoteDigest:digest(canonical(q)),nonce,status:'form_reserved',createdAt:now,...(handoff?{handoff:{grantHash:handoff.grantHash,grantExpiresAt:Math.min(q.expiresAt,now+15*60_000),consumed:false}}:{})};
  size(next);return next;
 }
 function recordObservation(state,txn,c,now,evidence){
@@ -55,6 +56,29 @@ function recordObservation(state,txn,c,now,evidence){
 // Injected store is explicitly private/atomic and provider verification is injected.
 // This factory is NOT wired to Firebase, HTTP, UI, or deployed Worker. A test
 // observation never authorizes ledger credit, onboarding, refund, or payout.
+// A second explicit capability is needed to move beyond the Founder-local
+// preview. This is still synthetic sandbox only, not a customer payment link.
+export function payuTestHandoffAdmission(env){
+ const c=payuTestAdmission(env),secret=env.DR_PAYU_TEST_HANDOFF_SECRET;
+ if(env.DR_OS_V3_PAYU_TEST_HANDOFF_ENABLED!=='1'||typeof secret!=='string'||secret.length<32||secret.length>256||secret===c.config.salt||secret===c.config.key)fail(503,'PAYU_HANDOFF_NOT_ENABLED');
+ return {...c,secret};
+}
+const hashPattern=/^[a-f0-9]{64}$/;
+const verifiedHash=h=>typeof h==='string'&&hashPattern.test(h)?h:fail(401,'PAYU_HANDOFF_ACCESS_REQUIRED');
+function handoffReady(state){ready(state);if(state.payuTestHandoffEnabled!==true)fail(503,'PAYU_HANDOFF_NOT_READY')}
+function handoffFor(state,c,field,hash,now){
+ handoffReady(state);verifiedHash(hash);
+ const entries=Object.values(state.payuTestAttempts||{}).filter(a=>a?.handoff?.[field]===hash);
+ if(entries.length!==1)fail(401,'PAYU_HANDOFF_ACCESS_REQUIRED');
+ const a=validateAttempt(state,entries[0].txnid,c,now),h=a.handoff;
+ if(field==='grantHash'&&(h.consumed!==false||!Number.isSafeInteger(h.grantExpiresAt)||h.grantExpiresAt<=now))fail(401,'PAYU_HANDOFF_ACCESS_REQUIRED');
+ if(field==='sessionHash'&&(h.consumed!==true||!Number.isSafeInteger(h.sessionExpiresAt)||h.sessionExpiresAt<=now||h.revoked===true))fail(401,'PAYU_HANDOFF_ACCESS_REQUIRED');
+ return a;
+}
+function handoffView(a,now){
+ const status=a.status==='captured_review_required'?'captured_review_required':a.status==='noncapture_review_required'?'noncapture_review_required':a.handoff.formOfferedAt!==undefined||a.quote.expiresAt<=now?'review_required':'sandbox_ready';
+ return {testMode:true,transactionReference:a.txnid,amountPaise:a.quote.amountPaise,currency:'INR',status};
+}
 export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now,makeTxn=newPayuTestTransactionId,makeNonce=()=>randomBytes(24).toString('hex')}){
  return {
   async begin(actor,input){
@@ -67,11 +91,66 @@ export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now
    if(a.nonce!==nonce||a.status!=='form_reserved')fail(409,'PAYU_ATTEMPT_CONFLICT');
    return {status:'sandbox_form_ready',txnid:txn,form:buildPayuTestForm(c.config,binding(a),c.origin)};
   },
+  async issueHandoff(actor,input,grantHash){
+   const c=payuTestHandoffAdmission(env);requireFounder(actor);verifiedHash(grantHash);
+   if(actor.uid!==c.founder)fail(403,'ROLE_FORBIDDEN');
+   const txn=makeTxn(),nonce=makeNonce();
+   buildPayuTestForm(c.config,binding({txnid:txn,quote:{amountPaise:100}}),c.origin);
+   const s=await store.atomic(current=>{
+    handoffReady(current);
+    if(Object.values(current.payuTestAttempts||{}).some(a=>a?.handoff?.grantHash===grantHash))fail(409,'PAYU_HANDOFF_CONFLICT');
+    return reserve(current,actor,input,txn,nonce,c,now(),{grantHash});
+   });
+   const a=validateAttempt(s,txn,c,now());
+   if(a.nonce!==nonce||a.handoff?.grantHash!==grantHash||a.status!=='form_reserved')fail(409,'PAYU_ATTEMPT_CONFLICT');
+   return {status:'sandbox_handoff_created',expiresInSeconds:Math.max(0,Math.floor((a.handoff.grantExpiresAt-now())/1000))};
+  },
+  async exchangeHandoff(grantHash,sessionHash){
+   const c=payuTestHandoffAdmission(env);verifiedHash(sessionHash);
+   const s=await store.atomic(current=>{
+    const t=now(),a=handoffFor(current,c,'grantHash',grantHash,t);
+    if(a.status!=='form_reserved'||a.handoff.formOfferedAt!==undefined||a.quote.expiresAt<=t||Object.values(current.payuTestAttempts||{}).some(x=>x?.handoff?.sessionHash===sessionHash))fail(409,'PAYU_HANDOFF_CONFLICT');
+    const next=structuredClone(current),h=next.payuTestAttempts[a.txnid].handoff;
+    h.consumed=true;h.sessionHash=sessionHash;h.sessionExpiresAt=Math.min(a.quote.expiresAt,t+30*60_000);
+    size(next);return next;
+   });
+   const a=handoffFor(s,c,'sessionHash',sessionHash,now());
+   return {status:'authorized',expiresInSeconds:Math.max(0,Math.floor((a.handoff.sessionExpiresAt-now())/1000))};
+  },
+  async handoffStatus(sessionHash){
+   const c=payuTestHandoffAdmission(env),t=now(),a=handoffFor(await store.read(),c,'sessionHash',sessionHash,t);
+   return handoffView(a,t);
+  },
+  async prepareHandoff(sessionHash){
+   const c=payuTestHandoffAdmission(env);
+   const marker=makeNonce();
+   const s=await store.atomic(current=>{
+    const t=now(),a=handoffFor(current,c,'sessionHash',sessionHash,t);
+    if(handoffView(a,t).status!=='sandbox_ready')fail(409,'PAYU_HANDOFF_REVIEW_REQUIRED');
+    const next=structuredClone(current),h=next.payuTestAttempts[a.txnid].handoff;
+    h.formOfferedAt=t;h.formMarker=marker;size(next);return next;
+   });
+   const a=handoffFor(s,c,'sessionHash',sessionHash,now());
+   if(a.handoff.formMarker!==marker||a.status!=='form_reserved'||a.quote.expiresAt<=now())fail(409,'PAYU_HANDOFF_REVIEW_REQUIRED');
+   const expiresInSeconds=Math.min(180,Math.floor((Math.min(a.quote.expiresAt,a.handoff.sessionExpiresAt)-now())/1000));
+   if(expiresInSeconds<=0)fail(409,'PAYU_HANDOFF_REVIEW_REQUIRED');
+   return {testMode:true,transactionReference:a.txnid,amountPaise:a.quote.amountPaise,currency:'INR',status:'sandbox_form_ready',expiresInSeconds,form:buildPayuTestForm(c.config,binding(a),c.origin)};
+  },
+  async logoutHandoff(sessionHash){
+   const c=payuTestHandoffAdmission(env);
+   await store.atomic(current=>{
+    const a=handoffFor(current,c,'sessionHash',sessionHash,now()),next=structuredClone(current);
+    next.payuTestAttempts[a.txnid].handoff.revoked=true;
+    return next;
+   });
+   return {status:'signed_out'};
+  },
   async reconcile(txn,raw){
    const c=payuTestAdmission(env);if(!exactId(txn))fail(400,'PAYU_ATTEMPT_INVALID');
    if(validatePayuTestCallbackEnvelope(c.config,raw).txnid!==txn)fail(400,'PAYU_ATTEMPT_INVALID');
    const a=validateAttempt(await store.read(),txn,c,now()),b=binding(a);
    validatePayuTestCallback(c.config,b,raw);
+   if(a.handoff&&a.handoff.formOfferedAt===undefined)fail(409,'PAYU_HANDOFF_REVIEW_REQUIRED');
    if(a.status==='captured_review_required')return {status:a.status,txnid:txn};
    // Authentication of callback alone is insufficient; never trust callback amount/status.
    const request=buildPayuTestVerifyRequest(c.config,b);

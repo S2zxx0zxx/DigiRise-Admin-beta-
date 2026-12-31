@@ -65,22 +65,23 @@ function policyValid(state,p,d,actor,selectionDigest,now,expiresAt=now){
   d.assignmentAuthorized===true&&Object.values(state.members||{}).filter(m=>m.active===true&&m.partnerId===d.partnerId).length===1;
 }
 const quoteSummary=(q,now)=>({id:q.id,revision:q.revision,status:q.status==='approved'&&q.expiresAt<=now?'expired':q.status,amountPaise:q.amountPaise,currency:q.currency,attribution:q.attribution,...(q.partnerId?{partnerId:q.partnerId}:{}),approvedAt:q.approvedAt,expiresAt:q.expiresAt,...(q.commercialSnapshot?{commercialSnapshot:q.commercialSnapshot,commercialSnapshotDigest:q.commercialSnapshotDigest}:{})});
-function checkoutSummary(state,q,actor,now,payuPreview=false){
+function checkoutSummary(state,q,actor,now,payuPreview=false,payuHandoff=false,payuSelected=false){
  const attempt=checkoutAttempt(state,q.id),order=attempt?.orderId?own(state.checkoutOrders,attempt.orderId):null;
  const eligible=q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&q.expiresAt>now&&validCommercialSnapshot(q);
  const payu=Object.values(state.payuTestAttempts||{}).filter(a=>a.quote?.leadReference===q.leadReference);
  if(payu.length)return {status:payu.length===1&&!attempt?(payu[0].status==='captured_review_required'?'payu_test_captured_review_required':payu[0].status==='noncapture_review_required'?'payu_test_noncapture_review_required':'payu_test_review_required'):'payu_test_conflict_review_required',canCreate:false,canRecover:false};
- if(payuPreview&&state.payuTestEnabled===true&&!attempt&&!order&&!Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===q.leadReference)&&!Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))return {status:'not_started',canCreate:false,canRecover:false,...(eligible?{payuPreview:true}:{})};
+ if(payuPreview&&state.payuTestEnabled===true&&!attempt&&!order&&!Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===q.leadReference)&&!Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))return {status:'not_started',canCreate:false,canRecover:false,...(eligible?{payuPreview:true,...(payuHandoff&&state.payuTestHandoffEnabled===true?{payuHandoff:true}:{})}:{})};
+ if(payuSelected&&!attempt&&!order)return {status:'payu_test_not_enabled',canCreate:false,canRecover:false};
  const claim=order?own(state.checkoutOrderClaims,attempt.orderId):null;
  const evidence=claim?own(state.paymentEvidence,claim):null;
  const paymentRecorded=!!claim||!!order&&Object.values(state.paymentEvidence||{}).some(p=>p?.orderId===attempt.orderId);
- return {status:attempt?.status??'not_started',canCreate:eligible&&!attempt,canRecover:eligible&&['creating','reconciliation_required'].includes(attempt?.status),
- ...(order&&attempt.status==='created'&&order.quoteId===q.id&&order.quoteRevision===q.revision?{orderId:attempt.orderId,canIssueLink:eligible&&!paymentRecorded,canRevokeLink:!!own(state.guestPayment?.orders,attempt.orderId)&&own(state.guestPayment.orders,attempt.orderId).revoked!==true,paymentStatus:evidence?.status??(paymentRecorded?'review_required':'not_recorded')}: {})};
+ return {status:attempt?.status??'not_started',canCreate:!payuSelected&&eligible&&!attempt,canRecover:!payuSelected&&eligible&&['creating','reconciliation_required'].includes(attempt?.status),
+ ...(order&&attempt.status==='created'&&order.quoteId===q.id&&order.quoteRevision===q.revision?{orderId:attempt.orderId,canIssueLink:!payuSelected&&eligible&&!paymentRecorded,canRevokeLink:!payuSelected&&!!own(state.guestPayment?.orders,attempt.orderId)&&own(state.guestPayment.orders,attempt.orderId).revoked!==true,paymentStatus:evidence?.status??(paymentRecorded?'review_required':'not_recorded')}: {})};
 }
-export function quoteContext(state,actor,lid,now,{payuPreview=false}={}){
+export function quoteContext(state,actor,lid,now,{payuPreview=false,payuHandoff=false,payuSelected=false}={}){
  quoteReady(state);requireFounder(actor);const d=leadFor(state,lid),quotes=quotesFor(state,d.canonicalLead.reference);
  return {catalog:catalogView(),leadId:lid,leadReference:d.canonicalLead.reference,leadStatus:d.canonicalLead.status,leadVersion:d.canonicalLead.version,assignmentVersion:d.assignmentVersion,partnerId:d.partnerId??null,
-  quoteRevision:quotes[0]?.revision??0,quotes:quotes.slice(0,30).map(q=>({...quoteSummary(q,now),checkout:checkoutSummary(state,q,actor,now,payuPreview),canRevoke:q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&!checkoutAttempt(state,q.id)&&!financiallyLocked(state,q.leadReference)})),canApprove:eligibleLead(d)&&!financiallyLocked(state,d.canonicalLead.reference)&&!quotes.some(q=>q.status==='approved'&&q.expiresAt>now)};
+  quoteRevision:quotes[0]?.revision??0,quotes:quotes.slice(0,30).map(q=>({...quoteSummary(q,now),checkout:checkoutSummary(state,q,actor,now,payuPreview,payuHandoff,payuSelected),canRevoke:q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&!checkoutAttempt(state,q.id)&&!financiallyLocked(state,q.leadReference)})),canApprove:eligibleLead(d)&&!financiallyLocked(state,d.canonicalLead.reference)&&!quotes.some(q=>q.status==='approved'&&q.expiresAt>now)};
 }
 export function quotePreview(state,actor,input,now){
  quoteReady(state);requireFounder(actor);

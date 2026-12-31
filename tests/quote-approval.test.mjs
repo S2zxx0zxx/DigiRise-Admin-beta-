@@ -195,10 +195,65 @@ test('PayU preview capability is default-off, founder-only, exact staging host a
  const getProvider=()=>({verify:async bearer=>bearer==='ownerJWT'?token:{...token,uid:'P1_UID',role:'partner'},read:async()=>s});
  const get=(cfg,host,bearer='ownerJWT')=>invoke(quoteHandler({env:cfg,getProvider,now:()=>NOW}),{method:'GET',headers:{authorization:'Bearer '+bearer,host},query:{leadId:lid}});
  for(const [cfg,host] of [[env,'isolated-staging.digiriseindia.tech'],[settings,'www.digiriseindia.tech'],[{...settings,DR_PAYU_TEST_APPROVED_ORIGIN:'https://other-staging.digiriseindia.tech'},'isolated-staging.digiriseindia.tech']]){
-  const r=await get(cfg,host);assert.equal(r.code,200);assert.notEqual(r.body.quotes[0].checkout.payuPreview,true);
+  const r=await get(cfg,host);assert.equal(r.code,200);assert.notEqual(r.body.quotes[0].checkout.payuPreview,true);if(cfg.DR_OS_V3_PAYU_TEST_ENABLED==='1')assert.equal(r.body.quotes[0].checkout.canCreate,false);
  }
  const r=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(r.body.quotes[0].checkout,{status:'not_started',canCreate:false,canRecover:false,payuPreview:true});assert.ok(!JSON.stringify(r.body).includes(settings.DR_PAYU_TEST_MERCHANT_SALT));assert.equal((await get(settings,'isolated-staging.digiriseindia.tech','partnerJWT')).code,403);
  for(const [attemptStatus,expected] of [['form_reserved','payu_test_review_required'],['noncapture_review_required','payu_test_noncapture_review_required'],['captured_review_required','payu_test_captured_review_required']]){
   s.payuTestAttempts={drp_fixture:{quote:s.checkoutQuotes[q.id],status:attemptStatus}};const result=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(result.body.quotes[0].checkout,{status:expected,canCreate:false,canRecover:false});assert.equal(result.body.quotes[0].canRevoke,false);
  }
+});
+
+import {payuTestHandoffHandler} from '../server/payu-test-handoff-http.mjs';
+import {createPortalFetch} from '../server/workers/fetch-adapter.mjs';
+import {validSandboxForm} from '../js/payu-test-handoff.mjs';
+import {payuTestCheckoutCandidate} from '../server/payu-test-checkout.mjs';
+import {createHash} from 'node:crypto';
+test('PayU synthetic handoff is separately admitted and quote scoped; single-use grant/form, no financial mutation',async()=>{
+ const initial=fixture(),a=approval(initial),approved=quoteCommand(initial,owner,a,NOW),q=quoteCommandResult(approved,owner,a,NOW).quote;
+ approved.payuTestEnabled=true;approved.payuTestHandoffEnabled=true;
+ let state=approved,initializations=0,queue=Promise.resolve(),reads=0,clock=NOW;
+ const origin='https://isolated-staging.digiriseindia.tech',cfg={...env,DR_OS_V3_PAYU_TEST_ENABLED:'1',DR_OS_V3_PAYU_TEST_HANDOFF_ENABLED:'1',DR_FIREBASE_DATABASE_URL:'https://staging-project-default-rtdb.firebaseio.com',DR_PAYU_TEST_MERCHANT_ID:'123',DR_PAYU_TEST_MERCHANT_KEY:'fixture_key',DR_PAYU_TEST_MERCHANT_SALT:'fixture_salt_only',DR_PAYU_TEST_HANDOFF_SECRET:'fixture_independent_handoff_signing_secret_only',DR_PAYU_TEST_CALLBACK_ORIGIN:origin,DR_PAYU_TEST_APPROVED_ORIGIN:origin};
+ const store={verify:async t=>t==='ownerJWT'?token:{...token,uid:'P1_UID',role:'partner'},read:async()=>{reads++;return structuredClone(state)},atomic(fn){const p=queue.then(()=>state=fn(state));queue=p.catch(()=>{});return p}};
+ const getStore=async()=>{initializations++;return store};
+ const handler=payuTestHandoffHandler({env:{},getStore,now:()=>clock,makeTxn:()=> 'drp_0123456789abcdef0123'});
+ const transport=createPortalFetch({'payu-handoff':handler},{enabled:x=>x!==null});
+ const post=(body,headers={},settings=cfg,url=origin)=>transport(new Request(url+'/api/payu-handoff',{method:'POST',body:JSON.stringify(body),headers:{origin,'content-type':'application/json',...headers}}),settings);
+ const issue={action:'issue',quoteId:q.id,revision:q.revision},auth={authorization:'Bearer ownerJWT'};
+ assert.equal((await post(issue,auth,{...cfg,DR_OS_V3_PAYU_TEST_HANDOFF_ENABLED:'0'})).status,503);
+ assert.equal((await post(issue,auth,cfg,'https://www.digiriseindia.tech')).status,403);
+ assert.equal((await post({action:'exchange',token:'a'.repeat(43)+'.'+'b'.repeat(43)})).status,401);assert.equal(initializations,0);assert.equal(reads,0);
+ assert.equal((await post(issue,{authorization:'Bearer partnerJWT'})).status,403);
+ state.payuTestHandoffEnabled=false;assert.equal((await post(issue,auth)).status,503);state.payuTestHandoffEnabled=true;
+ assert.equal((await post({...issue,amountPaise:1},auth)).status,400);assert.equal(state.payuTestAttempts,undefined);
+ const r=await post(issue,auth),issued=await r.json();assert.equal(r.status,201);assert.equal(issued.status,'sandbox_handoff_created');
+ const link=new URL(issued.url),grant=link.hash.slice(1);assert.equal(link.origin,origin);assert.equal(link.pathname,'/payu-test-handoff.html');assert.ok(!JSON.stringify(state).includes(grant));assert.ok(!JSON.stringify(issued).includes(cfg.DR_PAYU_TEST_MERCHANT_SALT));
+ assert.equal((await post(issue,auth)).status,409);
+ const context=quoteContext(state,owner,lid,NOW,{payuPreview:true,payuHandoff:true});assert.equal(context.quotes[0].checkout.canCreate,false);assert.equal(context.quotes[0].canRevoke,false);
+ const exchanged=await post({action:'exchange',token:grant}),cookie=exchanged.headers.get('set-cookie');assert.equal(exchanged.status,200);assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/);const ch={cookie:cookie.split(';')[0]};
+ assert.equal((await post({action:'exchange',token:grant})).status,401);
+ const status=await post({action:'status'},ch),view=await status.json();assert.equal(status.status,200);assert.equal(view.status,'sandbox_ready');assert.equal(view.amountPaise,q.amountPaise);
+ const txn=view.transactionReference,amount=String(BigInt(q.amountPaise)/100n)+'.'+String(BigInt(q.amountPaise)%100n).padStart(2,'0'),key=cfg.DR_PAYU_TEST_MERCHANT_KEY;
+ const signed={key,txnid:txn,amount,productinfo:'DigiRise sandbox quote',firstname:'Sandbox',email:'sandbox@example.invalid',udf1:'digirise-test',udf2:'',udf3:'',udf4:'',udf5:'',status:'success'};
+ signed.hash=createHash('sha512').update([cfg.DR_PAYU_TEST_MERCHANT_SALT,signed.status,'','','','','',signed.udf5,signed.udf4,signed.udf3,signed.udf2,signed.udf1,signed.email,signed.firstname,signed.productinfo,signed.amount,signed.txnid,signed.key].join('|')).digest('hex');
+ let providerCalls=0;const reconciler=payuTestCheckoutCandidate({env:cfg,store,now:()=>clock,verifyProvider:async()=>{providerCalls++;throw Error('Must not call provider before form offer')}});
+ await assert.rejects(reconciler.reconcile(txn,new URLSearchParams(signed).toString()),e=>e.code==='PAYU_HANDOFF_REVIEW_REQUIRED');assert.equal(providerCalls,0);
+ const prepared=await Promise.all([post({action:'prepare'},ch),post({action:'prepare'},ch)]),ok=prepared.find(x=>x.status===200);
+ assert.equal(prepared.filter(x=>x.status===200).length,1);const form=await ok.json();assert.ok(validSandboxForm(form,view,origin));assert.equal(form.form.fields.email,'sandbox@example.invalid');
+ assert.ok(!JSON.stringify(form).includes(cfg.DR_PAYU_TEST_MERCHANT_SALT));assert.ok(!JSON.stringify(form).includes('fixture@example.invalid'));
+ const after=await (await post({action:'status'},ch)).json();assert.equal(after.status,'review_required');
+ assert.deepEqual(state.ledgers,initial.ledgers);assert.equal(state.paymentEvidence,undefined);assert.equal(state.checkoutOrders,undefined);assert.equal(state.customerProjects,undefined);
+ assert.equal((await post({action:'logout'},ch)).status,200);assert.equal((await post({action:'status'},ch)).status,401);assert.equal((await post(issue,auth)).status,409);
+ // Scope changes before consumption and expired/foreign signed grants fail closed.
+ state=structuredClone(approved);delete state.payuTestAttempts;const fresh=await (await post(issue,auth)).json(),newGrant=new URL(fresh.url).hash.slice(1);clock=NOW+16*60_000;
+ assert.equal((await post({action:'exchange',token:newGrant})).status,401);clock=NOW;
+ assert.equal((await post({action:'exchange',token:newGrant}, {},{...cfg,DR_PAYU_TEST_MERCHANT_ID:'456'})).status,401);
+ state.checkoutQuotes[q.id].amountPaise++;assert.equal((await post({action:'exchange',token:newGrant})).status,409);
+});
+test('PayU private handoff capability requires matching server state and separate secret without exposing it',async()=>{
+ const initial=fixture(),a=approval(initial),s=quoteCommand(initial,owner,a,NOW);s.payuTestEnabled=true;
+ const origin='https://isolated-staging.digiriseindia.tech',cfg={...env,DR_OS_V3_PAYU_TEST_ENABLED:'1',DR_OS_V3_PAYU_TEST_HANDOFF_ENABLED:'1',DR_FIREBASE_DATABASE_URL:'https://staging-project-default-rtdb.firebaseio.com',DR_PAYU_TEST_MERCHANT_ID:'123',DR_PAYU_TEST_MERCHANT_KEY:'fixture_key',DR_PAYU_TEST_MERCHANT_SALT:'fixture_salt_only',DR_PAYU_TEST_HANDOFF_SECRET:'fixture_independent_handoff_signing_secret_only',DR_PAYU_TEST_CALLBACK_ORIGIN:origin,DR_PAYU_TEST_APPROVED_ORIGIN:origin};
+ const get=(settings)=>invoke(quoteHandler({env:settings,getProvider:()=>({verify:async()=>token,read:async()=>s}),now:()=>NOW}),{method:'GET',headers:{authorization:'Bearer ownerJWT',host:'isolated-staging.digiriseindia.tech'},query:{leadId:lid}});
+ assert.equal((await get(cfg)).body.quotes[0].checkout.payuHandoff,undefined);
+ s.payuTestHandoffEnabled=true;assert.equal((await get({...cfg,DR_PAYU_TEST_HANDOFF_SECRET:undefined})).body.quotes[0].checkout.payuHandoff,undefined);
+ const r=await get(cfg);assert.equal(r.body.quotes[0].checkout.payuHandoff,true);assert.ok(!JSON.stringify(r.body).includes(cfg.DR_PAYU_TEST_HANDOFF_SECRET));
 });

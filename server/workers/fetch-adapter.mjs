@@ -1,6 +1,6 @@
 // Staging transport only. Reuse the original handlers and their authorization,
 // isolated-Firebase policy, financial logic and raw webhook verification.
-const LIMITS=Object.freeze({business:4096,checkout:2048,'payu-checkout':2048,'payu-callback':16384,finance:4096,'guest-payment':2048,guest:2048,identity:2048,'intake-projection':40960,provision:1024,quote:24576,'razorpay-webhook':65536});
+const LIMITS=Object.freeze({business:4096,checkout:2048,'payu-checkout':2048,'payu-handoff':2048,'payu-callback':16384,finance:4096,'guest-payment':2048,guest:2048,identity:2048,'intake-projection':40960,provision:1024,quote:24576,'razorpay-webhook':65536});
 const security=Object.freeze({'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; sandbox"});
 function error(status,code){return new Response(JSON.stringify({error:code}),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8'}})}
 class TransportError extends Error{constructor(status,code){super(code);this.status=status;this.code=code}}
@@ -43,7 +43,7 @@ export function createPortalFetch(handlers,{enabled=()=>false}={}){
    const webhook=name==='razorpay-webhook';let body;
    if(!webhook&&raw.length){try{body=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw)}catch{return error(400,'INVALID_JSON')}}
    const req={method:request.method,headers,query,body,async *[Symbol.asyncIterator](){if(raw.length)yield raw}};
-   const {facade,result}=responseFacade();await handlers[name](req,facade,...(name==='payu-checkout'||name==='payu-callback'?[env]:[]));const response=result();if(!(response instanceof Response))return error(503,'HANDLER_UNAVAILABLE');
+   const {facade,result}=responseFacade();await handlers[name](req,facade,...(name==='payu-checkout'||name==='payu-callback'||name==='payu-handoff'?[env]:[]));const response=result();if(!(response instanceof Response))return error(503,'HANDLER_UNAVAILABLE');
    const output=new Headers(response.headers);for(const [k,v] of Object.entries(security))if(!output.has(k)||k==='Cache-Control')output.set(k,v);
    return new Response(response.body,{status:response.status,headers:output});
   }catch(e){return e instanceof TransportError?error(e.status,e.code):error(503,'HANDLER_UNAVAILABLE')}
