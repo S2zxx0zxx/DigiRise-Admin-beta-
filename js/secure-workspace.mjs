@@ -6,6 +6,25 @@ const admin=[['overview','Founder Command Center','⌂'],['applications','Partne
 const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['rewards','Rewards','☆'],['calculator','Calculator','▥'],['resources','Resources','▧'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
 const label=s=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
 function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a positive decimal with at most two places.');const [a,b='']=x.split('.');const n=BigInt(a)*BigInt(scale)+BigInt(b.padEnd(2,'0'));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Amount too large.');return Number(n)}
+// Local-only Founder sandbox display; no form, link, API call or automatic submit.
+export function renderPayuTestCheckout(role,checkout,quote){
+    if(role!=='founder'||!checkout||!(checkout.payuPreview===true||String(checkout.status).startsWith('payu_test_')))return null;
+ const controls=node('section');
+     controls.append(node('h4','','PayU sandbox checkout · revision '+quote.revision));
+     const status=checkout.status;
+     if(status==='payu_test_captured_review_required')controls.append(node('p','v3-status','Sandbox capture observed. Founder review required; no live payment, credit, or invoice confirmed.'));
+     else if(status==='payu_test_conflict_review_required')controls.append(node('p','v3-status','Conflicting test checkout records. Review required; new checkout locked.'));
+     else if(status==='payu_test_review_required')controls.append(node('p','v3-status','Sandbox attempt pending or outcome uncertain. Failed or cancelled attempts remain locked until independently verified recovery.'));
+     else if(checkout.payuPreview===true&&status==='not_started'){
+      controls.append(node('p','','Sandbox preview only. No order or transaction is created.'));
+      const preview=node('button','','Review PayU sandbox preview');preview.type='button';preview.onclick=()=>{
+       controls.querySelector('[data-payu-preview]')?.remove();const output=node('section');output.setAttribute('data-payu-preview','');output.setAttribute('role','status');
+       output.append(node('p','','Approved test amount: '+money(quote.amountPaise)),node('p','','Synthetic identity only. No payment is submitted. Hosted checkout remains unavailable until separately authorized and verified.'));controls.append(output);
+      };controls.append(preview);
+     }else controls.append(node('p','v3-status','Sandbox checkout unavailable. Review required.'));
+ return controls;
+
+}
 export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActions}){
  const root=document.getElementById('secure-workspace');
  if(!auth?.currentUser||!root)return false;
@@ -120,7 +139,9 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     if(q.status==='approved')details.append(documentDraftControls(q,'proposal'),documentDraftControls(q,'tax_invoice_draft'));
     if(q.checkout?.paymentStatus==='verified')details.append(documentDraftControls(q,'receipt'));
     const checkout=q.checkout;if(!checkout)continue;
-    const controls=node('section');controls.append(node('h4','','Test checkout · revision '+q.revision),node('p','','Order status: '+label(checkout.status)));
+    const payuControls=renderPayuTestCheckout(role,checkout,q);if(payuControls){box.append(payuControls);continue}
+    const controls=node('section');
+    controls.append(node('h4','','Test checkout · revision '+q.revision),node('p','','Order status: '+label(checkout.status)));
     const execute=(caption,fn)=>{const b=node('button','',caption);b.type='button';b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await fn()}catch{notify('Checkout action not completed. Reload the authorized review before retrying.')}finally{b.disabled=false}};return b};
     if(checkout.canCreate)controls.append(execute('Create test provider order',async()=>{
      if(!confirm('Create one Razorpay TEST order for this approved quote? No real payment is collected.'))return;

@@ -188,3 +188,17 @@ test('GST invoice preparation requires owner-reviewed legal identity and exact l
  const mismatch=structuredClone(s);mismatch.invoiceReviews[q.id].placeOfSupply.code='10';err(()=>commercialDocumentDraft(mismatch,owner,command,NOW),'INVOICE_TAX_JURISDICTION_MISMATCH');
  assert.equal(s.invoices,undefined);assert.equal(s.invoiceSequences,undefined);
 });
+
+test('PayU preview capability is default-off, founder-only, exact staging host and server state gated; review locks never imply paid',async()=>{
+ const base=fixture(),a=approval(base),s=quoteCommand(base,owner,a,NOW),q=quoteCommandResult(s,owner,a,NOW).quote;s.payuTestEnabled=true;
+ const origin='https://isolated-staging.digiriseindia.tech',settings={...env,DR_OS_V3_PAYU_TEST_ENABLED:'1',DR_FIREBASE_DATABASE_URL:'https://staging-project-default-rtdb.firebaseio.com',DR_PAYU_TEST_MERCHANT_ID:'123',DR_PAYU_TEST_MERCHANT_KEY:'fixture_key',DR_PAYU_TEST_MERCHANT_SALT:'fixture_salt_only',DR_PAYU_TEST_CALLBACK_ORIGIN:origin,DR_PAYU_TEST_APPROVED_ORIGIN:origin};
+ const getProvider=()=>({verify:async bearer=>bearer==='ownerJWT'?token:{...token,uid:'P1_UID',role:'partner'},read:async()=>s});
+ const get=(cfg,host,bearer='ownerJWT')=>invoke(quoteHandler({env:cfg,getProvider,now:()=>NOW}),{method:'GET',headers:{authorization:'Bearer '+bearer,host},query:{leadId:lid}});
+ for(const [cfg,host] of [[env,'isolated-staging.digiriseindia.tech'],[settings,'www.digiriseindia.tech'],[{...settings,DR_PAYU_TEST_APPROVED_ORIGIN:'https://other-staging.digiriseindia.tech'},'isolated-staging.digiriseindia.tech']]){
+  const r=await get(cfg,host);assert.equal(r.code,200);assert.notEqual(r.body.quotes[0].checkout.payuPreview,true);
+ }
+ const r=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(r.body.quotes[0].checkout,{status:'not_started',canCreate:false,canRecover:false,payuPreview:true});assert.ok(!JSON.stringify(r.body).includes(settings.DR_PAYU_TEST_MERCHANT_SALT));assert.equal((await get(settings,'isolated-staging.digiriseindia.tech','partnerJWT')).code,403);
+ for(const [attemptStatus,expected] of [['form_reserved','payu_test_review_required'],['captured_review_required','payu_test_captured_review_required']]){
+  s.payuTestAttempts={drp_fixture:{quote:s.checkoutQuotes[q.id],status:attemptStatus}};const result=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(result.body.quotes[0].checkout,{status:expected,canCreate:false,canRecover:false});assert.equal(result.body.quotes[0].canRevoke,false);
+ }
+});

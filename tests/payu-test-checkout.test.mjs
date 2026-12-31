@@ -74,15 +74,15 @@ test('bounded test provider adapter permits only fixed sandbox verify, non-JSON/
  for(const response of [new Response('x'),new Response(' '.repeat(65537),{headers:{'content-type':'application/json'}}),new Response('{}',{status:500,headers:{'content-type':'application/json'}})])await assert.rejects(verifyPayuTestRequest(req,async()=>response));
 });
 
-import {assertPayuFirebaseScope,payuTestStore} from '../server/firebase-payu-test.mjs';
+import {assertPayuFirebaseScope,validatedPayuFirebaseConfig} from '../server/payu-firebase-scope.mjs';
 test('real Firebase adapter refuses emulator flags from bindings or process, no SDK initialization for wrong scope',()=>{
  assert.doesNotThrow(()=>assertPayuFirebaseScope(env,{}));
  for(const k of ['FIREBASE_AUTH_EMULATOR_HOST','FIREBASE_DATABASE_EMULATOR_HOST']) {
   assert.throws(()=>assertPayuFirebaseScope({...env,[k]:'127.0.0.1:9000'},{}));
   assert.throws(()=>assertPayuFirebaseScope(env,{[k]:'127.0.0.1:9000'}));
  }
- assert.throws(()=>payuTestStore({...env,DR_FIREBASE_PROJECT_ID:'digirise-partner-os'}));
- assert.throws(()=>payuTestStore({...env,DR_FIREBASE_SERVICE_ACCOUNT_JSON:'{"project_id":"wrong"}'}));
+ assert.throws(()=>validatedPayuFirebaseConfig({...env,DR_FIREBASE_PROJECT_ID:'digirise-partner-os'}));
+ assert.throws(()=>validatedPayuFirebaseConfig({...env,DR_FIREBASE_SERVICE_ACCOUNT_JSON:'{"project_id":"wrong"}'}));
 });
 test('Worker explicit environment controls PayU route admission without leaking binding to legacy handlers',async()=>{
  let initialized=0;const h=payuTestHandler({kind:'callback',env:{},getStore:async()=>{initialized++;throw Error('must not initialize on invalid hash')}});

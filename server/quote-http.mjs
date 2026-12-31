@@ -3,8 +3,12 @@ import {requireFounder} from './checkout-intent.mjs';
 import {isolatedStaging} from './staging.mjs';
 import {CATALOG_SHA} from './catalog/approved-catalog.mjs';
 import {parseQuoteCommand,quoteContext,quotePreview,quoteCommand,quoteCommandResult} from './quote-approval.mjs';
+import {payuTestAdmission} from './payu-test-checkout.mjs';
 import {parseDraftCommand,commercialDocumentDraft} from './commercial-documents.mjs';
 const MAX_BODY=24_576;
+function sandboxPreviewAdmitted(env,req){
+ try{const c=payuTestAdmission(env),u=new URL(c.origin);return u.protocol==='https:'&&u.origin===c.origin&&!u.port&&!u.username&&!u.password&&u.hostname.endsWith('.digiriseindia.tech')&&u.hostname!=='www.digiriseindia.tech'&&/(?:^|[.-])(?:staging|test|sandbox)(?:[.-]|$)/.test(u.hostname)&&req.headers?.host?.toLowerCase()===u.host.toLowerCase()}catch{return false}
+}
 export function quoteHandler({env=process.env,getProvider,writeDraft,now=Date.now}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store, max-age=0');res.setHeader('Vary','Authorization');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
@@ -28,7 +32,7 @@ export function quoteHandler({env=process.env,getProvider,writeDraft,now=Date.no
    }
    const provider=await getProvider();let token;try{token=await provider.verify(bearer.slice(7))}catch{throw new FinanceError(401,'AUTH_REQUIRED')}
    const actor=principal(token,env.DR_FOUNDER_UID,now());requireFounder(actor);
-   if(req.method==='GET')return reply(200,quoteContext(await provider.read(),actor,req.query.leadId,now()));
+   if(req.method==='GET')return reply(200,quoteContext(await provider.read(),actor,req.query.leadId,now(),{payuPreview:sandboxPreviewAdmitted(env,req)}));
    if(['previewDocumentDraft','writeDocumentDraft'].includes(input.action)){
     const draft=commercialDocumentDraft(await provider.read(),actor,input,now());
     if(input.action==='previewDocumentDraft')return reply(200,draft);

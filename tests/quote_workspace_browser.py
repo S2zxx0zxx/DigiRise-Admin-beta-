@@ -10,6 +10,7 @@ with sync_playwright() as p:
     approved = False
     order_created = False
     payment_link_issued = False
+    payu_state = None
     payment_requests = []
     sent = []
     lid="12345678-1234-4234-8234-123456789abc"
@@ -19,7 +20,7 @@ with sync_playwright() as p:
     catalog={"version":"fixture-catalog","sha256":sha,"currency":"INR","plans":[{"id":"foundation","name":"Foundation","standardMonthlyPaise":2499900}],"services":[{"id":"s1-1","name":"Meta Ads Management","unit":"month","startingPricePaise":1500000}],"tenures":[1,3,6,12]}
     preview={"selection":{"kind":"plan","planId":"foundation","months":3},"lines":[{"id":"foundation","name":"Foundation","unitPricePaise":2499900,"quantity":3,"lineAmountPaise":7499700}],"discountPaise":600000,"baseAmountPaise":6899700,"taxPaise":0,"totalAmountPaise":6899700,"currency":"INR","selectionDigest":"b"*64,"leadVersion":1,"assignmentVersion":0,"quoteRevision":0,"partnerId":None,"compatibleCommissionPolicies":[]}
     def route(r):
-        global approved, order_created, payment_link_issued
+        global approved, order_created, payment_link_issued, payu_state
         path=r.request.url
         if not path.startswith(BASE):
             r.abort()
@@ -34,6 +35,9 @@ with sync_playwright() as p:
                 r.fulfill(json={"items":[{"id":lead["id"],"name":lead["name"],"contact":lead["contact"],"serviceName":"Website inquiry","canonicalLead":{"reference":ref,"status":"new","kind":"project"}}],"nextCursor":None})
         elif "/api/quote?" in path and r.request.method=="GET":
             quotes=[{"id":"QuoteFixture","revision":1,"status":"approved","amountPaise":preview["totalAmountPaise"],"attribution":"none","canRevoke":not order_created,"expiresAt":1798999999999,"commercialSnapshot":{"baseAmountPaise":preview["baseAmountPaise"],"taxPaise":0,"scopeText":"Fixture scope","termsText":"Fixture terms","contractVersion":"fixture","acceptanceReference":"fixture","taxTreatmentReference":"fixture"},"checkout":{"status":"created" if order_created else "not_started","canCreate":not order_created,"canRecover":False,**({"orderId":"order_FIXTURE","canIssueLink":True,"canRevokeLink":payment_link_issued,"paymentStatus":"not_recorded"} if order_created else {})}}] if approved else []
+            if quotes and payu_state:
+                quotes[0]["checkout"]={"status":"not_started" if payu_state=="preview" else payu_state,"canCreate":False,"canRecover":False,**({"payuPreview":True} if payu_state=="preview" else {})}
+                quotes[0]["canRevoke"]=False
             r.fulfill(json={"catalog":catalog,"leadId":lid,"quoteRevision":1 if approved else 0,"quotes":quotes,"canApprove":not approved})
         elif "/api/quote?" in path and r.request.method=="POST":
             body=r.request.post_data_json;sent.append(body)
@@ -42,6 +46,9 @@ with sync_playwright() as p:
             else:
                 approved=True
                 r.fulfill(json={"quote":{"id":"QuoteFixture","revision":1}})
+        elif "/api/payu-" in path:
+            payment_requests.append({"unexpected_payu_request":path})
+            r.abort()
         elif path.split("?")[0]==BASE+"api/checkout":
             body=r.request.post_data_json;payment_requests.append(body)
             assert approved and body=={"quoteId":"QuoteFixture","revision":1}
@@ -86,6 +93,7 @@ with sync_playwright() as p:
     assert sent[1]["action"]=="approve" and sent[1]["expectedTotalPaise"]==6899700 and sent[1]["expectedSelectionDigest"]=="b"*64 and sent[1]["customerAcceptanceConfirmed"] is True
     assert "amountPaise" not in sent[1] and "commissionBps" not in sent[1]
     assert not payment_requests
+    assert page.get_by_role("button",name="Review PayU sandbox preview").count()==0
     page.once("dialog",lambda dialog:dialog.accept())
     page.get_by_role("button",name="Create test provider order",exact=True).click()
     page.get_by_text("Test order order_FIXTURE · payment Not recorded",exact=True).wait_for()
@@ -94,6 +102,19 @@ with sync_playwright() as p:
     from playwright.sync_api import expect
     expect(page.get_by_label("One-time private test payment link")).to_have_value("https://payment.example.invalid/guest-payment.html#fixture")
     assert len(payment_requests)==2
+    payu_state="preview";mount();nav("Deal Management")
+    page.get_by_role("button",name="Review quote",exact=True).click()
+    page.get_by_role("button",name="Review PayU sandbox preview",exact=True).click()
+    page.get_by_text("Synthetic identity only. No payment is submitted.",exact=False).wait_for()
+    assert page.get_by_role("button",name="Create test provider order",exact=True).count()==0
+    assert page.get_by_role("button",name="Create one-time test payment link",exact=True).count()==0
+    assert page.locator('form[action*="payu"]').count()==0 and len(payment_requests)==2
+    for status,label in [("payu_test_review_required","Sandbox attempt pending or outcome uncertain."),("payu_test_captured_review_required","Sandbox capture observed."),("payu_test_conflict_review_required","Conflicting test checkout records.")]:
+        payu_state=status;mount();nav("Deal Management")
+        page.get_by_role("button",name="Review quote",exact=True).click()
+        page.get_by_text(label,exact=False).wait_for()
+        assert page.get_by_role("button",name="Review PayU sandbox preview").count()==0
+        assert page.get_by_role("button",name="Create test provider order",exact=True).count()==0
     role="partner";mount();nav("Pipeline")
     page.get_by_text("Fixture lead").wait_for()
     assert page.get_by_role("button",name="Review quote",exact=True).count()==0 and len(sent)==2
