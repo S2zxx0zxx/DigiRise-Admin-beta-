@@ -17,7 +17,8 @@ const schema={
  publishResource:['id','type','resourceId','category','title','content','active'],
  attributeReferral:['id','type','referrerId','inviteeId','evidenceId'],
  setFollowup:['id','type','dealId','dueDate','note'],
- setMonthlyGoal:['id','type','month','target']
+ setMonthlyGoal:['id','type','month','target'],
+ setPartnerAccess:['id','type','partnerId','expectedRevision','active','reason']
 };
 export function parseBusinessCommand(input){
  if(!input||typeof input!=='object'||!Object.hasOwn(schema,input.type)||Object.keys(input).length!==schema[input.type].length||schema[input.type].some(k=>!Object.hasOwn(input,k)))fail(400,'INVALID_COMMAND');
@@ -49,6 +50,9 @@ export function parseBusinessCommand(input){
    if(typeof input.note!=='string'||input.note.length>240||/[\p{Cc}\p{Cf}]/u.test(input.note))fail(400,'INVALID_TEXT');
    return {...c,dealId:id(input.dealId),dueDate:input.dueDate,note:input.note.trim()};
   }
+  case 'setPartnerAccess':
+   if(typeof input.active!=='boolean'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail(400,'INVALID_ACCESS_COMMAND');
+   return {...c,partnerId:id(input.partnerId),expectedRevision:input.expectedRevision,active:input.active,reason:text(input.reason,3,240)};
   case 'setMonthlyGoal':
    if(typeof input.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)||!Number.isInteger(input.target)||input.target<1||input.target>50)fail(400,'INVALID_GOAL');
    return {...c,month:input.month,target:input.target};
@@ -121,7 +125,8 @@ export function businessView(state,actor,view,cursor){
  if(view==='inbox'){if(scope.founder)fail(403,'ROLE_FORBIDDEN');return paginate(Object.values(b.notifications||{}).filter(n=>n.partnerId===scope.partnerId&&(!n.canonicalLeadAssignment||explicitlyAssigned(own(b.deals,n.dealId)||{},scope.partnerId))),cursor)}
  if(view==='partners'){
   if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
-  return paginate(Object.values(state.members||{}).map(m=>({id:m.partnerId,active:m.active===true,createdAt:0})),cursor);
+  const members=Object.values(state.members||{});
+  return paginate(members.map(m=>({id:m.partnerId,active:m.active===true,accessRevision:m.accessRevision??0,accessState:m.active===true?'active':m.suspended===true?'suspended':'inactive',canChangeAccess:members.filter(x=>x.partnerId===m.partnerId).length===1&&(m.active===true||m.suspended===true)&&own(state.ledgers,m.partnerId)?.partnerId===m.partnerId,createdAt:0})),cursor);
  }
  if(view==='payments'){
   if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
@@ -164,7 +169,7 @@ export function businessView(state,actor,view,cursor){
 export function businessCommand(state,actor,input,now){
  const scope=access(state,actor,true),c=parseBusinessCommand(input);
  if(!Number.isSafeInteger(now)||now<0)fail(500,'INVALID_TIME');
- const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral']:['submitDeal','readNotification','setFollowup','setMonthlyGoal'];
+ const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral','setPartnerAccess']:['submitDeal','readNotification','setFollowup','setMonthlyGoal'];
  if(!roleAllowed.includes(c.type))fail(403,'OPERATION_FORBIDDEN');
  const fingerprint=createHash('sha256').update(JSON.stringify(c)).digest('hex'),old=own(state.business.operations,c.id);
  if(old){if(old.actorUid!==actor.uid||old.fingerprint!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT');return state}
@@ -220,6 +225,16 @@ export function businessCommand(state,actor,input,now){
   if(!active.has(c.referrerId)||!active.has(c.inviteeId)||!evidence||evidence.status!=='verified'||evidence.referrerId!==c.referrerId||evidence.inviteeId!==c.inviteeId)fail(409,'REFERRAL_NOT_VERIFIED');
   if(own(b.referrals,c.inviteeId))fail(409,'REFERRAL_ALREADY_ATTRIBUTED');
   b.referrals[c.inviteeId]={id:c.inviteeId,referrerId:c.referrerId,inviteeId:c.inviteeId,evidenceId:c.evidenceId,createdAt:now};target=c.inviteeId;
+ }else if(c.type==='setPartnerAccess'){
+  const rows=Object.entries(next.members||{}).filter(([,m])=>m.partnerId===c.partnerId);
+  if(rows.length!==1||own(next.ledgers,c.partnerId)?.partnerId!==c.partnerId)fail(409,'MEMBERSHIP_RECONCILIATION_REQUIRED');
+  const [uid,m]=rows[0],revision=m.accessRevision??0;
+  if(uid===actor.uid||!Number.isSafeInteger(revision)||revision>=Number.MAX_SAFE_INTEGER||revision!==c.expectedRevision)fail(409,'ACCESS_REVIEW_CHANGED');
+  // Never activate a staged or migrated identity through a membership toggle.
+  if(c.active?m.active===true||m.suspended!==true:m.active!==true)fail(409,'INVALID_ACCESS_TRANSITION');
+  m.active=c.active;m.suspended=!c.active;m.accessRevision=revision+1;m.accessChangedAt=now;m.accessChangedBy=actor.uid;
+  target=c.partnerId;
+  b.audit[c.id]={id:c.id,actorUid:actor.uid,role:actor.role,action:c.type,target,createdAt:now,active:c.active,accessRevision:m.accessRevision,reason:c.reason};
  }else if(c.type==='setFollowup'){
   const d=own(b.deals,c.dealId);
   if(!d||!workingDeal(d)||(d.canonicalLead?!explicitlyAssigned(d,scope.partnerId):d.partnerId!==scope.partnerId))fail(403,'DEAL_FORBIDDEN');

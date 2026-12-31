@@ -81,3 +81,18 @@ test('partner follow-ups and monthly goals are scoped, valid, idempotent and non
  s=businessCommand(s,p1,{...follow,id:'F2',dueDate:null,note:''},t);
  assert.equal(businessView(s,p1,'overview').planning.followups.length,0);
 });
+
+test('Founder membership suspension and explicit restoration preserve records and reject stale or staged activation',()=>{
+ const s=root(),c={type:'setPartnerAccess',id:'SUSPEND',partnerId:'P1',expectedRevision:0,active:false,reason:'Owner security review'};
+ err(()=>businessCommand(s,p1,c,1),'OPERATION_FORBIDDEN');
+ err(()=>businessCommand(s,{...owner,recent:false},c,1),'RECENT_AUTH_REQUIRED');
+ const n=businessCommand(s,owner,c,1);assert.equal(n.members.one.suspended,true);assert.deepEqual(n.ledgers,s.ledgers);
+ assert.equal(businessCommand(n,owner,c,2),n);
+ err(()=>businessView(n,p1,'overview'),'PARTNER_FORBIDDEN');
+ err(()=>businessCommand(n,owner,{...c,id:'RESTORE',active:true},2),'ACCESS_REVIEW_CHANGED');
+ const r=businessCommand(n,owner,{...c,id:'RESTORE',expectedRevision:1,active:true},2);
+ assert.equal(r.members.one.active,true);assert.equal(r.members.one.accessRevision,2);assert.deepEqual(r.ledgers,s.ledgers);
+ const pending=root();pending.members.one.active=false;
+ err(()=>businessCommand(pending,owner,{...c,active:true},1),'INVALID_ACCESS_TRANSITION');
+ assert.equal(businessView(pending,owner,'partners').items.find(x=>x.id==='P1').canChangeAccess,false);
+});

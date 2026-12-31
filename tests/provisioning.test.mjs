@@ -25,3 +25,8 @@ test('saga leaves access inactive when claims fail; retry completes without dupl
  claimsFail=false;await provisionPartner({actor,uid,founderUid:'owner',adapter});
  assert.equal(finance.members[uid].active,true);assert.equal(idstate.applications[uid].status,'provisioned');assert.equal(Object.keys(finance.ledgers).length,1);
 });
+
+test('provisioning retry cannot reactivate a founder-suspended membership',()=>{
+ const i=intent(),s=stageMember(stageMember(root(),i),i,true);s.members[uid].active=false;s.members[uid].suspended=true;
+ err(()=>stageMember(s,i,false),'MEMBERSHIP_SUSPENDED');err(()=>stageMember(s,i,true),'MEMBERSHIP_SUSPENDED');
+});

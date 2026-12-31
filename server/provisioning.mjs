@@ -18,6 +18,7 @@ export function stageMember(state,intent,activate=false){
  if(!valid(uid)||!valid(partnerId)||!valid(provisioningId))fail(400,'INVALID_INTENT');
  const old=own(state.members,uid);
  if(old&&(old.provisioningId!==provisioningId||old.partnerId!==partnerId))fail(409,'EXISTING_MEMBERSHIP_REQUIRES_RECONCILIATION');
+ if(old?.suspended===true)fail(409,'MEMBERSHIP_SUSPENDED');
  if(old?.active===true){if(own(state.ledgers,partnerId)?.partnerId!==partnerId)fail(409,'LEDGER_MISSING');return state;}
  const next=structuredClone(state);next.members??={};next.ledgers??={};
  if(!old){

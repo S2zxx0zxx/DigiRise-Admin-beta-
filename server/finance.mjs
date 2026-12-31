@@ -42,7 +42,7 @@ function authorize(state,actor,partnerId,writeType) {
   if(!record(actor)||!validId(actor.uid))fail(401,'AUTH_REQUIRED');
   if(actor.role==='partner'){
     const membership=own(state.members,actor.uid);
-    if(!record(membership)||membership.active!==true||membership.partnerId!==partnerId)fail(403,'PARTNER_FORBIDDEN');
+    if(!record(membership)||membership.active!==true||membership.partnerId!==partnerId||Object.values(state.members||{}).filter(m=>m.active===true&&m.partnerId===partnerId).length!==1)fail(403,'PARTNER_FORBIDDEN');
     if(writeType&&writeType!=='reserve')fail(403,'OPERATION_FORBIDDEN');
     return {...actor,partnerId};
   }

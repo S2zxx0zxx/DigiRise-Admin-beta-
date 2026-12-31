@@ -240,7 +240,15 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
     const b=card('Pending applications');table(b,['Name','Submitted','Action'],d.applications.map(a=>[a.name,new Date(a.submittedAt).toLocaleDateString(),(()=>{const controls=node('div');controls.append(action('Approve for provisioning',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'approve'})),action('Reject',()=>requestIdentity('',{type:'review',uid:a.uid,decision:'reject'})));return controls})()]));
     const ready=card('Approved — awaiting provisioning');table(ready,['Name','Action'],(d.provisioning||[]).map(a=>[a.name,action('Provision verified account',()=>api('provision',{body:{uid:a.uid}}))]));
    }else if(key==='partners'){
-    const d=await list('partners');if(!still())return;heading(title,'Server-verified partner membership.');showList('partners','Membership',d,['Partner ID','Access'],p=>[p.id,p.active?'Active':'Inactive']);
+    const d=await list('partners');if(!still())return;heading(title,'Server-verified partner membership.');showList('partners','Membership',d,['Partner ID','Access','Management'],p=>{
+     const controls=node('div');
+     if(p.canChangeAccess){
+      const form=node('form','v3-form'),reason=field(form,'Access change reason'),confirmAccess=field(form,'I confirm this membership access change','checkbox');
+      submit(form,p.active?'Suspend workspace access':'Restore workspace access',()=>{if(!confirmAccess.checked)throw Error('Confirmation required');return {type:'setPartnerAccess',partnerId:p.id,expectedRevision:p.accessRevision,active:!p.active,reason:reason.value}});
+      controls.append(form);
+     }else controls.append(node('span','','Provisioning or reconciliation required'));
+     return [p.id,label(p.accessState|| (p.active?'active':'inactive')),controls];
+    });
    }else if(key==='deals'||key==='history'){
     const d=await list('deals');if(!still())return;heading(title,'Server-side deal pipeline and recorded history.');
     const rows=x=>{

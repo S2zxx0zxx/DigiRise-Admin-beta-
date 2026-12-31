@@ -129,3 +129,10 @@ test('ambiguous settlement records prevent both payout release and settlement',(
  error(()=>executeFinance(s,founder,settle),'SETTLEMENT_RECONCILIATION_REQUIRED');
  error(()=>executeFinance(s,founder,{type:'reject',id:'REJ',partnerId:'P1',payoutId:'OUT1'}),'SETTLEMENT_RECONCILIATION_REQUIRED');
 });
+
+test('duplicate active partner mapping and suspension fail closed for finance',()=>{
+ const s=fixture();s.members.other={partnerId:'P1',active:true};
+ error(()=>viewFinance(s,partner,'P1'),'PARTNER_FORBIDDEN');
+ delete s.members.other;s.members.partner1.active=false;s.members.partner1.suspended=true;
+ error(()=>viewFinance(s,partner,'P1'),'PARTNER_FORBIDDEN');
+});
