@@ -1,6 +1,8 @@
 """Real JS shell and service worker tests; legacy backend scripts blocked deliberately."""
 from playwright.sync_api import sync_playwright
 from pathlib import Path
+import re
+cache_name=re.search(r"const CACHE='([^']+)';",Path('service-worker.js').read_text()).group(1)
 base="http://127.0.0.1:8000/"
 with sync_playwright() as p:
  browser=p.chromium.launch()
@@ -40,8 +42,9 @@ with sync_playwright() as p:
  page=context.new_page()
  page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base) and ("/js/" not in r.request.url or r.request.url.endswith("theme-init.js")) else r.abort())
  page.goto(base+"offline.html")
- page.evaluate("async()=>{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready}")
- urls=page.evaluate("async()=>{const c=await caches.open('digirise-v6-workspace');return (await c.keys()).map(r=>new URL(r.url).pathname)}")
+ page.evaluate("async()=>{const old=await caches.open('digirise-obsolete-test');await old.put('./offline.html',new Response('old-generation'));await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready}")
+ page.wait_for_function("async(name)=>{const keys=await caches.keys();return keys.includes(name)&&!keys.includes('digirise-obsolete-test')&&!!navigator.serviceWorker.controller}",arg=cache_name)
+ urls=page.evaluate("async(name)=>{const c=await caches.open(name);return (await c.keys()).map(r=>new URL(r.url).pathname)}",cache_name)
  assert "/offline.html" in urls
  assert "/js/identity.mjs" in urls and "/css/secure-workspace.css" in urls
  assert not any(x.startswith("/api/") for x in urls)
