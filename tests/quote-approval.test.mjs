@@ -171,3 +171,20 @@ test('commercial draft uses approved immutable scope and exact amount; receipt r
  const receipt=commercialDocumentDraft(s,owner,{...c,kind:'receipt'},NOW+2);assert.match(receipt.content,/TEST MODE/);assert.match(receipt.content,/pay_FIXTURE/);
  s.paymentEvidence.pay_FIXTURE.status='disputed';err(()=>commercialDocumentDraft(s,owner,{...c,kind:'receipt'},NOW+3),'VERIFIED_CAPTURE_REQUIRED');
 });
+
+test('GST invoice preparation requires owner-reviewed legal identity and exact line/tax allocation; never issues a statutory number',()=>{
+ const base=fixture(),p=quotePreview(base,owner,price(undefined,1241946),NOW),a=approval(base,{request:price(undefined,1241946)}),s=quoteCommand(base,owner,a,NOW),q=quoteCommandResult(s,owner,a,NOW).quote,record=s.checkoutQuotes[q.id],snap=record.commercialSnapshot;
+ const command={action:'previewDocumentDraft',quoteId:q.id,revision:1,kind:'tax_invoice_draft'};
+ err(()=>commercialDocumentDraft(s,owner,command,NOW),'INVOICE_REVIEW_REQUIRED');
+ // Synthetic one-plan 18% taxable service, reviewed 9% CGST + 9% SGST.
+ assert.equal(snap.lines.length,1);assert.equal(p.baseAmountPaise,6899700);
+ const review={status:'approved',approvedBy:owner.uid,quoteId:q.id,quoteRevision:1,quoteDigest:record.commercialSnapshotDigest,customerId:record.customerId,supplyType:'domestic_taxable_service',reverseCharge:false,reviewReference:'FixtureReview',reviewedAt:NOW,supplyDate:'2026-12-30',proposedIssueDate:'2026-12-31',irnApplicability:'not_required',taxMode:'CGST_SGST',
+ supplier:{legalName:'Synthetic Supplier',address:'Synthetic address',gstin:'19AAAAA0000A1Z5',stateCode:'19',registrationEvidence:'Synthetic evidence'},
+ recipient:{legalName:'Synthetic Recipient',address:'Synthetic address',gstin:null,stateCode:'19'},placeOfSupply:{code:'19',name:'West Bengal'},
+ lines:[{index:0,sac:'9983',discountPaise:snap.discountPaise,rateBps:1800,cgstPaise:620973,sgstPaise:620973,utgstPaise:0,igstPaise:0}]};
+ s.invoiceReviews={[q.id]:review};const draft=commercialDocumentDraft(s,owner,command,NOW);
+ assert.match(draft.content,/UNALLOCATED/);assert.match(draft.content,/NOT ISSUED/);assert.match(draft.content,/INR 81416.46/);
+ const bad=structuredClone(s);bad.invoiceReviews[q.id].lines[0].cgstPaise--;err(()=>commercialDocumentDraft(bad,owner,command,NOW),'INVOICE_TAX_MISMATCH');
+ const mismatch=structuredClone(s);mismatch.invoiceReviews[q.id].placeOfSupply.code='10';err(()=>commercialDocumentDraft(mismatch,owner,command,NOW),'INVOICE_TAX_JURISDICTION_MISMATCH');
+ assert.equal(s.invoices,undefined);assert.equal(s.invoiceSequences,undefined);
+});

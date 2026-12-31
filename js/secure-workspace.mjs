@@ -117,7 +117,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
      node('p','','Base '+money(snapshot.baseAmountPaise)+' · Tax '+money(snapshot.taxPaise)+' · Total '+money(q.amountPaise)+' · External costs excluded'),
      node('p','','Scope: '+snapshot.scopeText),node('p','','Terms: '+snapshot.termsText),node('p','','Contract version '+snapshot.contractVersion+' · Customer acceptance '+snapshot.acceptanceReference+' · Tax review '+snapshot.taxTreatmentReference));
     box.append(details);
-    if(q.status==='approved')details.append(documentDraftControls(q,'proposal'));
+    if(q.status==='approved')details.append(documentDraftControls(q,'proposal'),documentDraftControls(q,'tax_invoice_draft'));
     if(q.checkout?.paymentStatus==='verified')details.append(documentDraftControls(q,'receipt'));
     const checkout=q.checkout;if(!checkout)continue;
     const controls=node('section');controls.append(node('h4','','Test checkout · revision '+q.revision),node('p','','Order status: '+label(checkout.status)));
@@ -199,7 +199,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
   }catch{if(box.isConnected)notify('Quote review unavailable. Recent verified Founder sign-in and configured catalog are required.')}
  }
  function documentDraftControls(q,kind){
-  const section=node('section'),button=node('button','',kind==='proposal'?'Generate proposal draft':'Generate test receipt draft'),result=node('section');
+  const section=node('section'),button=node('button','',kind==='proposal'?'Generate proposal draft':kind==='tax_invoice_draft'?'Prepare reviewed GST invoice draft':'Generate test receipt draft'),result=node('section');
   button.type='button';section.append(button,result);
   button.onclick=async()=>{if(button.disabled)return;button.disabled=true;result.replaceChildren();
    const request={action:'previewDocumentDraft',quoteId:q.id,revision:q.revision,kind};
@@ -209,7 +209,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     const form=node('form','v3-form'),file=field(form,'Private blank Google Docs file ID'),ok=field(form,'I authorize writing this exact draft to the selected private blank document','checkbox'),save=node('button','v3-primary','Write private Google Docs draft');
     save.type='submit';form.append(save);result.append(pre,form);
     form.onsubmit=async e=>{e.preventDefault();if(save.disabled||!ok.checked)return;save.disabled=true;try{const v=await api('quote',{body:{...request,action:'writeDocumentDraft',fileId:file.value.trim(),expectedDigest:draft.digest,confirmed:true}});if(v.status!=='draft_written'||v.digest!==draft.digest)throw Error('Unverified');result.append(node('p','v3-status','Private draft written and read back. Not issued or shared.'))}catch{result.append(node('p','v3-status','Draft write not confirmed. Check private folder, credential and document content.'))}finally{save.disabled=false}};
-   }catch{result.append(node('p','v3-status','Draft unavailable; verify approved quote or captured test payment.'))}finally{button.disabled=false}
+   }catch{result.append(node('p','v3-status','Draft unavailable. Verify approved quote, required tax review or captured test payment.'))}finally{button.disabled=false}
   };return section;
  }
  // Existing payment workspace owns verified project onboarding and progress.

@@ -3,6 +3,7 @@ import {FinanceError} from './finance.mjs';
 import {quoteReady} from './quote-approval.mjs';
 import {requireFounder,checkoutAttempt} from './checkout-intent.mjs';
 import {validCommercialSnapshot,commercialDigest} from './quote-commercial.mjs';
+import {taxInvoiceDraft} from './tax-invoice-draft.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:undefined;
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
@@ -11,13 +12,14 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 const money=n=>{if(!Number.isSafeInteger(n)||n<0)fail(409,'DOCUMENT_SOURCE_INVALID');const x=BigInt(n);return 'INR '+x/100n+'.'+String(x%100n).padStart(2,'0')};
 export function parseDraftCommand(b){
  const exportDoc=b?.action==='writeDocumentDraft';
- if(!['previewDocumentDraft','writeDocumentDraft'].includes(b?.action)||!exact(b,['action','quoteId','revision','kind',...(exportDoc?['fileId','expectedDigest','confirmed']:[])])||!id(b.quoteId)||!Number.isSafeInteger(b.revision)||b.revision<1||!['proposal','receipt'].includes(b.kind))fail(400,'INVALID_DOCUMENT_DRAFT');
+ if(!['previewDocumentDraft','writeDocumentDraft'].includes(b?.action)||!exact(b,['action','quoteId','revision','kind',...(exportDoc?['fileId','expectedDigest','confirmed']:[])])||!id(b.quoteId)||!Number.isSafeInteger(b.revision)||b.revision<1||!['proposal','receipt','tax_invoice_draft'].includes(b.kind))fail(400,'INVALID_DOCUMENT_DRAFT');
  if(exportDoc&&(!fileId(b.fileId)||!/^[a-f0-9]{64}$/.test(b.expectedDigest||'')||b.confirmed!==true))fail(400,'INVALID_DOCUMENT_DRAFT');
  return b;
 }
 export function commercialDocumentDraft(state,actor,input,now){
  quoteReady(state);requireFounder(actor);const b=parseDraftCommand(input),q=own(state.checkoutQuotes,b.quoteId);
  if(!q||q.id!==b.quoteId||q.revision!==b.revision||q.approvedBy!==actor.uid||q.status!=='approved'||q.approvalSource!=='founder_catalog_v1'||!validCommercialSnapshot(q))fail(409,'DOCUMENT_SOURCE_INVALID');
+ if(b.kind==='tax_invoice_draft')return taxInvoiceDraft(state,actor,q,now);
  const s=q.commercialSnapshot;
  if(b.kind==='proposal'&&q.expiresAt<=now)fail(409,'QUOTE_EXPIRED');
  let payment=null,orderId=null;
