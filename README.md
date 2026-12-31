@@ -23,11 +23,10 @@ Firebase-powered commission partner management system.
 ```
 git add . && git commit -m "OS 2.0 next-gen features" && git push origin main
 ```
-Vercel + GitHub Pages auto-deploy on push.
+Historical OS 2.0 command above is retained for context only; do not push V3 directly to main. PR #3 must stay draft until release gates pass. No production deployment is authorized by a green unit or emulator job.
 
-## IMPORTANT: Firebase Rules
-database.rules.json now includes the new `presence` and `notifications` nodes.
-Paste updated rules in Firebase Console → Realtime Database → Rules.
+## IMPORTANT: Firebase Rules and V3 migration
+The V3 candidate uses server-only Firebase database access. Both database.rules.json and security/database.v3.candidate.rules.json deny every client read/write. Do not restore the old broad authenticated grants. The owner reported applying lockdown to the legacy console; this is not independently verified. Legacy browser database functionality is expected to remain unavailable until controlled cutover. See docs/FINANCE-CUTOVER.md and .ai-brain.md. Do not deploy or enable V3 against live data before verified identity/MFA, staging, migration and mandatory release acceptance.
 
 ## Files
 - index.html / partner.html / admin.html — 3 pages

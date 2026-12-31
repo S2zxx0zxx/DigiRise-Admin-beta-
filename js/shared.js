@@ -61,28 +61,7 @@ try {
         .then(() => {
           console.log("Firebase: Signed in anonymously — auth token is now active.");
 
-          // Phase 0: Test connection / read-write wiring
-          const connectedRef = database.ref(".info/connected");
-          connectedRef.on("value", (snap) => {
-            if (snap.val() === true) {
-              console.log("Firebase Realtime DB: Connected.");
-              // Perform a test write to verify permissions/wiring
-              const testRef = database.ref("test_wiring");
-              testRef.set({
-                lastChecked: new Date().toISOString(),
-                status: "success"
-              }).then(() => {
-                console.log("Test write successful.");
-              }).catch(err => {
-                console.warn("Test write failed (expected if rules deny write):", err);
-              });
-            } else {
-              console.log("Firebase Realtime DB: Disconnected.");
-            }
-          });
-
-          // Seed demo data only after auth is confirmed
-          setTimeout(seedDemoData, 1500);
+          // Production startup performs no database writes or automatic demo seeding.
         })
         .catch(err => {
           console.warn("Firebase anonymous sign-in failed (attempt " + attempt + "):", err && err.code);
@@ -380,163 +359,7 @@ function sha256Fallback(str) {
 /* eslint-enable no-bitwise */
 
 // --- PHASE 6A: DEMO DATA SEEDER ---
-async function seedDemoData() {
-  try {
-    if (typeof database === 'undefined') return;
-
-    const seededSnap = await database.ref('seeded').once('value');
-    const seededVal = seededSnap.val();
-    // Version 2 = new seed with correct fields
-    if (seededVal === 'v2') {
-      console.log('Already seeded v2 — skipping.');
-      return;
-    }
-    console.log('Seeding/Re-seeding with v2 data...');
-    // Test write access first
-    try {
-      await database.ref('test_wiring').set({ ping: Date.now() });
-      console.log('Write access confirmed ✅');
-    } catch(e) {
-      console.error('❌ No write access! Check Firebase rules:', e.message);
-      return;
-    }
-
-    console.log('Seeding demo data...');
-    const now = Date.now();
-    const day = 86400000;
-
-    // 1. Partners — write individually (rules require per-code write access)
-    const partnersList = {
-      'DR_DEMO':  { name: 'Demo Partner',  code: 'DR_DEMO',  joined: '28 Jun 2025' },
-      'DR_RAHUL': { name: 'Rahul Sharma',  code: 'DR_RAHUL', joined: '15 Jun 2025' },
-      'DR_PRIYA': { name: 'Priya Singh',   code: 'DR_PRIYA', joined: '20 Jun 2025' }
-    };
-    for (const [code, data] of Object.entries(partnersList)) {
-      await database.ref('partners/' + code).set(data);
-    }
-
-    // 2. Deals — DR_DEMO (3 deals = Bronze tier)
-    await database.ref('deals/DR_DEMO').set({
-      'deal1': {
-        clientName: 'Sharma Electronics', industry: 'Retail',
-        clientPhone: '9876543210', cityArea: 'Kolkata',
-        package: 'Pro', price: 35000, pct: 15, commission: 5250,
-        stage: 'Payment Received', notes: 'Very happy client, referral possible',
-        followupDate: '', addedAt: now - 5*day, date: '23 Jun 2025', partnerCode: 'DR_DEMO'
-      },
-      'deal2': {
-        clientName: 'Gupta Sweets', industry: 'Food & Beverage',
-        clientPhone: '9123456780', cityArea: 'Howrah',
-        package: 'Growth', price: 25000, pct: 10, commission: 2500,
-        stage: 'Closed', notes: 'Payment expected this week',
-        followupDate: new Date(now + 2*day).toISOString().split('T')[0],
-        addedAt: now - 2*day, date: '26 Jun 2025', partnerCode: 'DR_DEMO'
-      },
-      'deal3': {
-        clientName: 'TechSphere Solutions', industry: 'IT Services',
-        clientPhone: '9988776655', cityArea: 'Salt Lake',
-        package: 'Elite', price: 75000, pct: 15, commission: 11250,
-        stage: 'Negotiating', notes: 'Big client, price negotiation going on',
-        followupDate: new Date(now + day).toISOString().split('T')[0],
-        addedAt: now, date: '28 Jun 2025', partnerCode: 'DR_DEMO'
-      }
-    });
-
-    // 3. Deals — DR_RAHUL (7 deals = Silver tier)
-    const rahulPkgs = [
-      { pkg:'Elite',   price:75000, pct:15, comm:11250 },
-      { pkg:'Pro',     price:35000, pct:15, comm:5250  },
-      { pkg:'Pro',     price:35000, pct:15, comm:5250  },
-      { pkg:'Growth',  price:25000, pct:10, comm:2500  },
-      { pkg:'Growth',  price:25000, pct:10, comm:2500  },
-      { pkg:'Starter', price:8000,  pct:10, comm:800   },
-      { pkg:'Starter', price:8000,  pct:10, comm:800   }
-    ];
-    const rahulDeals = {};
-    rahulPkgs.forEach((p, i) => {
-      rahulDeals['deal' + (i+1)] = {
-        clientName: 'Client ' + (i+1) + ' (Rahul)',
-        industry: ['Retail','Restaurant','Pharmacy','Textile','Electronics','Travel','Education'][i] || 'General',
-        clientPhone: '98' + String(10000000 + i),
-        cityArea: ['Delhi','Noida','Gurugram','Jaipur','Lucknow','Agra','Kanpur'][i] || 'Delhi',
-        package: p.pkg, price: p.price, pct: p.pct, commission: p.comm,
-        stage: i < 5 ? 'Payment Received' : 'Closed',
-        notes: '', followupDate: '',
-        addedAt: now - (7-i)*3*day,
-        date: '2025-06-' + String(10 + i*3).padStart(2,'0'),
-        partnerCode: 'DR_RAHUL'
-      };
-    });
-    await database.ref('deals/DR_RAHUL').set(rahulDeals);
-
-    // 4. Deals — DR_PRIYA (1 deal = Joining)
-    await database.ref('deals/DR_PRIYA').set({
-      'deal1': {
-        clientName: 'Patel Garments', industry: 'Apparel',
-        clientPhone: '9000011112', cityArea: 'Mumbai',
-        package: 'Starter', price: 8000, pct: 10, commission: 800,
-        stage: 'Pitched', notes: 'Interested, callback requested',
-        followupDate: new Date(now + 3*day).toISOString().split('T')[0],
-        addedAt: now - day, date: '27 Jun 2025', partnerCode: 'DR_PRIYA'
-      }
-    });
-
-    // 5. Payouts — DR_DEMO (1 paid)
-    await database.ref('payouts/DR_DEMO').set({
-      'pay1': {
-        amount: 5250, upi: 'demo@upi', status: 'paid',
-        utr: '424242424242', method: 'UPI',
-        requestedAt: now - 4*day, paidAt: now - 3*day,
-        date: '25 Jun 2025', notifShown: true
-      }
-    });
-
-    // 6. Payouts — DR_RAHUL (1 pending)
-    await database.ref('payouts/DR_RAHUL').set({
-      'pay1': {
-        amount: 28350, upi: 'rahul.sharma@upi', status: 'pending',
-        requestedAt: now - day, date: '27 Jun 2025'
-      }
-    });
-
-    // 7. Announcements
-    await database.ref('announcements').set({
-      'ann1': {
-        title: 'Welcome to DigiRise India Partner Program! 🎉',
-        body: 'Aap officially DigiRise India Growth Partner ban gaye hain. Deals log karo, commission track karo, payout kab bhi request karo. Koi bhi confusion — Satyam ko WhatsApp karo.',
-        urgent: false, date: '28 Jun 2025', postedAt: now - 2*day
-      },
-      'ann2': {
-        title: '🔴 Elite Package — Highest Commission!',
-        body: 'Elite package (₹75,000) pe 15% commission milega — ek deal mein ₹11,250! Premium leads ko Elite recommend karo. Is mahine top seller ko special bonus bhi milega!',
-        urgent: true, date: '28 Jun 2025', postedAt: now - day
-      }
-    });
-
-    // 8. Activity feed
-    const acts = [
-      { icon:'🎉', text:'DigiRise India Partner OS launched!', time: now - 3*day },
-      { icon:'👤', text:'New partner registered: Rahul Sharma (DR_RAHUL)', time: now - 2*day },
-      { icon:'👤', text:'New partner registered: Priya Singh (DR_PRIYA)', time: now - 2*day },
-      { icon:'🤝', text:'Rahul Sharma logged Elite deal — ₹11,250', time: now - day },
-      { icon:'💸', text:'Rahul Sharma requested payout — ₹28,350', time: now - 12*3600000 }
-    ];
-    for (const act of acts) {
-      await database.ref('activity').push(act);
-    }
-
-    // 9. Settings default
-    await database.ref('settings/whatsappNumber').set('919999999999');
-
-    // 10. Mark seeded
-    await database.ref('seeded').set('v2');
-    console.log('✅ Demo data seeded successfully!');
-
-  } catch (err) {
-    console.error('Seeding error:', err);
-  }
-}
-
+// Demo records are not generated by production clients.
 
 // SHA-256 Cryptographic utility with native/pure-JS fallback
 async function hashSHA256(str) {
@@ -946,17 +769,27 @@ function createEditSession() {
 // =====================================================
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', function() {
-    navigator.serviceWorker.register('service-worker.js')
-      .then(function(reg) {
-        console.log('[DigiRise] Service worker registered:', reg.scope);
-      })
-      .catch(function(err) {
-        console.warn('[DigiRise] Service worker registration failed:', err);
-      });
+  window.addEventListener('load', async function() {
+    try {
+      const reg=await navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'});
+      let offered=false;
+      const offer=()=>{
+        if(offered||!reg.waiting||!navigator.serviceWorker.controller)return;
+        offered=true;
+        const banner=document.createElement('div');
+        banner.className='workspace-update';
+        banner.setAttribute('role','status');
+        const label=document.createElement('span');
+        label.textContent='A new DigiRise version is available. Save your work before updating.';
+        const action=document.createElement('button');action.type='button';action.textContent='Update & reload';
+        action.addEventListener('click',()=>{if(!reg.waiting)return;action.disabled=true;let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!done){done=true;location.reload()}},{once:true});reg.waiting.postMessage({type:'ACTIVATE_UPDATE'})});
+        banner.append(label,action);document.body.append(banner);
+      };
+      offer();
+      reg.addEventListener('updatefound',()=>{const worker=reg.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed')offer()})});
+    } catch(err) { console.warn('[DigiRise] Service worker registration failed:',err); }
   });
 }
-
 registerServiceWorker();
 
 var deferredInstallPrompt = null;

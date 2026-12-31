@@ -11,3 +11,8 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## FinCoPilot workspace reference
+Inspected owner repository S2zxx0zxx/FinCo-pilot at c5c47acef562f07cf66d4273c0c01f843a10879b: app-layout, desktop sidebar, mobile dock, color registry and typography. The new native DigiRise implementation is independently authored; no AGPL source modules, assets or financial logic copied. Geist/Inter system fallbacks are used; no font binary introduced.
+
+Inter is loaded via Google Fonts in private workspace pages (SIL OFL 1.1); no binary copied. FinCo main.tsx imports Inter variable; the reference font stack also names Geist, which is not bundled by this patch.

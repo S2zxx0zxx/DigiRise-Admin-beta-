@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>DigiRise · Account access</title>
+<link rel="stylesheet" href="css/identity.css"><link rel="stylesheet" href="css/secure-workspace.css"><script src="js/theme-init.js"></script>
+<script type="module" src="js/identity.mjs"></script>
+</head>
+<body>
+<main class="shell" id="identity-shell">
+  <aside class="brand-panel"><a class="brand" href="index.html">DigiRise<span>Growth Partner OS</span></a><div><h1>Grow your business.<br>Manage it securely.</h1><p>Your workspace for partnerships, sales and commissions.</p></div><span class="brand-foot">DigiRise India</span></aside>
+  <section class="access-panel" aria-labelledby="screen-title"><div class="access-card">
+    <a href="index.html" class="back">← Home</a>
+    <h2 id="screen-title">Account access</h2><p id="screen-description">Checking secure account access…</p>
+    <div id="status" role="status" aria-live="polite"></div>
+    <form id="identity-form" hidden>
+      <label id="name-row" hidden>Full name<input id="full-name" autocomplete="name" maxlength="80"></label>
+      <label id="email-row" hidden>Email address<input id="email" type="email" autocomplete="email" maxlength="254"></label>
+      <label id="password-row" hidden>Password<input id="password" type="password" autocomplete="current-password" maxlength="128"></label>
+      <label id="otp-row" hidden>Authenticator code<input id="otp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6"></label>
+      <div id="mfa-secret" hidden><p>Enter this setup key directly into your authenticator app. Do not share it.</p><code id="setup-key"></code></div>
+      <button type="submit" id="primary">Continue</button>
+    </form>
+    <div id="actions" class="actions"></div>
+    <div id="applications" hidden></div>
+    <p class="privacy">DigiRise never asks for your password, authenticator code or payout PIN over calls or messages.</p>
+  </div></section>
+</main><div id="secure-workspace" hidden></div>
+</body></html>

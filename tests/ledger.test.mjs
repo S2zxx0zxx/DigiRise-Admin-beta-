@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {balance,transition,commissionPaise} from '../server/ledger.mjs';
+const founder={role:'founder',uid:'f'},partner={role:'partner',uid:'p',partnerId:'P1'};
+const empty={partnerId:'P1',entries:{},payouts:{},operations:{}};
+const credit={type:'credit',id:'o1',partnerId:'P1',verifiedPaymentId:'pay1',amount:100000};
+const reserve={type:'reserve',id:'o2',partnerId:'P1',payoutId:'p1',amount:80000};
+test('integer paise commission',()=>{assert.equal(commissionPaise(2500000,1000),250000);assert.equal(commissionPaise(105,1000),11);assert.throws(()=>commissionPaise(1,10001))});
+test('ownership and credit authorization',()=>{assert.throws(()=>transition(empty,credit,partner));assert.throws(()=>transition(empty,{...reserve,partnerId:'P2'},partner))});
+test('reservation and idempotency',()=>{let s=transition(empty,credit,founder);s=transition(s,reserve,partner);assert.equal(balance(s).available,20000);assert.equal(transition(s,reserve,partner),s);assert.throws(()=>transition(s,{...reserve,id:'o3',payoutId:'p2'},partner));assert.throws(()=>transition(s,{...reserve,amount:1},partner))});
+test('settlement and duplicate protection',()=>{let s=transition(transition(empty,credit,founder),reserve,partner);const cmd={type:'settle',id:'o3',partnerId:'P1',payoutId:'p1',reference:'utr1'};assert.throws(()=>transition(s,cmd,partner));s=transition(s,cmd,founder);assert.deepEqual(balance(s),{credits:100000,debits:80000,reserved:0,available:20000});assert.throws(()=>transition(s,{...cmd,id:'o4'},founder));assert.throws(()=>transition(s,{...credit,id:'o5'},founder))});
+test('reject releases reservation',()=>{let s=transition(transition(empty,credit,founder),reserve,partner);s=transition(s,{type:'reject',id:'o3',partnerId:'P1',payoutId:'p1'},founder);assert.equal(balance(s).available,100000)});

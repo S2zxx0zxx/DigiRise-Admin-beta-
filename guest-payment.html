@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://checkout.razorpay.com/v1/checkout.js; connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: https://checkout.razorpay.com https://cdn.razorpay.com; frame-src https://checkout.razorpay.com https://api.razorpay.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DigiRise · Secure test checkout</title>
+<link rel="stylesheet" href="css/identity.css"><link rel="stylesheet" href="css/guest-access.css"><link rel="stylesheet" href="css/guest-payment.css">
+<script type="module" src="js/guest-payment.mjs"></script>
+</head>
+<body class="project-access">
+<main class="guest-card">
+ <header><span class="guest-brand">DigiRise India</span><h1>Secure checkout</h1></header>
+ <p class="payment-test" role="note">Test mode only. No real payment will be charged. Do not enter live financial details or real OTPs.</p>
+ <p id="payment-status" role="status" aria-live="polite">Checking approved order access…</p>
+ <section id="payment-summary" hidden aria-labelledby="payment-order-title">
+  <h2 id="payment-order-title">Approved order</h2>
+  <dl><dt>Order reference</dt><dd id="payment-reference"></dd><dt>Approved payable amount</dt><dd id="payment-amount"></dd></dl>
+  <div class="payment-actions">
+   <button id="open-checkout" type="button" hidden>Open Razorpay test checkout</button>
+   <button id="check-payment" type="button">Check payment status</button>
+   <button id="payment-logout" type="button">Sign out</button>
+  </div>
+ </section>
+ <p class="payment-help">No DigiRise signup is required. Payment details are entered only in Razorpay's test checkout, never on this page. Ask the DigiRise representative who sent this link about your approved scope and payment status.</p>
+</main>
+</body></html>

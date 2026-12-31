@@ -640,64 +640,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Offline path wrapper — reads same form fields, queues payload, resets form identically
   function submitDealWithOfflineSupport() {
-    if (isOnline()) {
-      originalSubmitDealHandler();
-      return;
-    }
-
-    // Offline: collect exact same fields as originalSubmitDealHandler
-    const clientName = clientInput.value.trim();
-    const industry = document.getElementById('dealIndustry').value.trim();
-    const followupDate = document.getElementById('dealFollowup').value;
-    const notes = document.getElementById('dealNotes').value.trim();
-    const clientPhone = (document.getElementById('dealClientPhone') && document.getElementById('dealClientPhone').value.trim()) || '';
-    const cityArea = (document.getElementById('dealCityArea') && document.getElementById('dealCityArea').value.trim()) || '';
-
-    const extraPct = getExtraCommissionPct(currentTierObj);
-    const totalPct = selectedPkg.commissionPct + extraPct;
-    const commission = (selectedPkg.price * totalPct) / 100;
-
-    addToOfflineQueue({
-      type: 'deal',
-      payload: {
-        clientName,
-        industry,
-        package: selectedPkg.name,
-        price: selectedPkg.price,
-        pct: totalPct,
-        commission,
-        stage: selectedStage,
-        notes,
-        followupDate,
-        clientPhone,
-        cityArea,
-        addedAt: Date.now(),
-        partnerCode: code,
-        date: new Date().toLocaleDateString('en-IN'),
-        _queuedUsername: username
-      }
-    });
-
-    showToast('No internet — deal saved locally, will sync automatically when back online', 'info');
-
-    // Reset form — identical to originalSubmitDealHandler's reset block
-    clientInput.value = '';
-    document.getElementById('dealIndustry').value = '';
-    document.getElementById('dealFollowup').value = '';
-    document.getElementById('dealNotes').value = '';
-    document.querySelectorAll('#pkgSelectGrid .pkg-card').forEach(b => b.classList.remove('active'));
-    stageBtns.forEach(b => b.classList.remove('active'));
-    stageBtns[0].classList.add('active');
-    selectedPkg = null;
-    selectedStage = 'Lead Found';
-    document.getElementById('previewPkg').textContent = '-';
-    document.getElementById('previewRate').textContent = '-';
-    document.getElementById('previewEarning').textContent = '₹0';
-    if(document.getElementById('dealClientPhone')) document.getElementById('dealClientPhone').value = '';
-    if(document.getElementById('dealCityArea')) document.getElementById('dealCityArea').value = '';
-    if(document.getElementById('dealPreviewBox')) document.getElementById('dealPreviewBox').style.display = 'none';
-    if(document.getElementById('dealNotesCount')) document.getElementById('dealNotesCount').textContent = '0';
-    validateDealForm();
+    if (!isOnline()) { showToast('Connection required to submit a deal. Your form remains open.', 'error'); return; }
+    originalSubmitDealHandler();
   }
 
   const submitDealBtn = document.getElementById('submitDealBtn');
@@ -1344,13 +1288,5 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Process any items queued while offline on page load
-  processOfflineQueue(dealQueueProcessor);
-
-  // Also process when connectivity is restored
-  window.addEventListener('online', function() {
-    setTimeout(function() {
-      processOfflineQueue(dealQueueProcessor);
-    }, 1000);
-  });
+  // Legacy queued records remain untouched until owner-scoped reconciliation.
 });

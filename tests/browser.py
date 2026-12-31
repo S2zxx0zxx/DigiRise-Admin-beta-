@@ -12,7 +12,7 @@ with sync_playwright() as p:
    page.goto(f"http://127.0.0.1:8000/{name}.html")
    for theme in ("light","dark"):
     page.evaluate("(t)=>document.documentElement.dataset.theme=t",theme)
-    assert page.evaluate("getComputedStyle(document.body).fontFamily.includes('DM Sans')")
+    assert page.evaluate("getComputedStyle(document.body).fontFamily.includes('DM Sans' ) || getComputedStyle(document.body).fontFamily.includes('Geist')")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),(name,theme,width)
     if name=="index":
      assert page.locator(".pub-hero").is_visible()

@@ -247,14 +247,11 @@ function doAdminLogin() {
         ).once('value')
         targetHash = dbHashSnap.val()
       } catch (e) {
-        console.warn('Could not fetch DB hash, using default:', e)
+        console.warn('Could not fetch DB hash:', e)
       }
 
-      // Step 2: Fall back to hardcoded hash if DB has none
-      // Hardcoded = SHA-256 of "DR_SATYAM_2024"
-      if (!targetHash) {
-        targetHash = 'ebd6eb154b0a646f2a3939094863a005ca4395cfa76dc215027f217eca415b54'
-      }
+      // Missing or inaccessible configuration must fail closed.
+      if (!targetHash) throw new Error('Admin authentication is unavailable. Contact the owner.');
 
       // Step 3: Compare
       if (computedHash === targetHash) {

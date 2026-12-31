@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action https://test.payu.in/_payment; frame-src 'none'">
+<title>DigiRise · Private PayU sandbox handoff</title>
+<link rel="stylesheet" href="css/identity.css"><link rel="stylesheet" href="css/guest-access.css"><link rel="stylesheet" href="css/guest-payment.css">
+<script type="module" src="js/payu-test-handoff.mjs"></script>
+</head>
+<body class="project-access">
+<main class="guest-card">
+ <header><span class="guest-brand">DigiRise India</span><h1>Private PayU sandbox</h1></header>
+ <p class="payment-test" role="note">Authorized synthetic Founder testing only. Not a customer payment page. Do not enter live financial details or real OTPs.</p>
+ <p id="payu-status" role="status" aria-live="polite">Checking authorized sandbox handoff…</p>
+ <section id="payu-summary" hidden aria-labelledby="payu-title">
+  <h2 id="payu-title">Approved sandbox amount</h2>
+  <dl><dt>Transaction reference</dt><dd id="payu-reference"></dd><dt>Amount</dt><dd id="payu-amount"></dd></dl>
+  <div class="payment-actions"><button id="payu-prepare" type="button" hidden>Prepare one sandbox form</button><button id="payu-refresh" type="button">Check review status</button><button id="payu-logout" type="button">Sign out</button></div>
+  <div id="payu-form"></div>
+ </section>
+ <p class="payment-help">Opening the sandbox is an explicit, separate action. A provider callback or browser return does not establish paid status. Any uncertain result remains locked for Founder review. No refunds, commissions, ledger credits or project access are granted here.</p>
+</main>
+</body></html>

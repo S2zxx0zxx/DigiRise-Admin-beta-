@@ -152,57 +152,10 @@
     });
   }
 
-  function initActivityTickerHome() {
-    if (!IS_INDEX) return;
-    var hero = document.querySelector('.pub-hero');
-    if (!hero) return;
-
-    var wrap = document.createElement('div');
-    wrap.className = 'ticker-wrap';
-    wrap.innerHTML = '<div class="ticker-track" id="tickerTrack"></div>';
-    hero.parentNode.insertBefore(wrap, hero.nextSibling);
-
-    database.ref('activity').limitToLast(10).on('value', function (snap) {
-      var data = snap.val() || {};
-      var items = Object.keys(data).map(function (k) { return activityLine(data[k]); })
-        .sort(function (a, b) { return b.time - a.time; });
-      var track = document.getElementById('tickerTrack');
-      if (!track) return;
-      if (!items.length) { wrap.style.display = 'none'; return; }
-      wrap.style.display = '';
-      var html = items.map(function (it) {
-        return '<span class="ticker-item">' + it.icon + ' ' + it.text + '</span>';
-      }).join('<span class="ticker-sep">•</span>');
-      // duplicate for seamless loop
-      track.innerHTML = html + '<span class="ticker-sep">•</span>' + html;
-    });
-  }
+  function initActivityTickerHome() { /* Public activity requires a sanitized projection. */ }
 
   // Homepage: live "total commission paid" counter from payouts
-  function initHomeLiveTotals() {
-    if (!IS_INDEX) return;
-    var strip = document.querySelector('[data-testid="real-stats-section"]');
-    // find the hero live badge area to add total-paid line
-    var badge = document.querySelector('.hero-live-badge');
-    if (!badge) return;
-
-    database.ref('payouts').once('value').then(function (snap) {
-      var root = snap.val() || {};
-      var total = 0;
-      Object.keys(root).forEach(function (c) {
-        var per = root[c] || {};
-        Object.keys(per).forEach(function (id) {
-          var p = per[id];
-          if (p && p.status === 'paid') total += Number(p.amount || 0);
-        });
-      });
-      if (total <= 0) return;
-      var line = document.createElement('div');
-      line.className = 'hero-paid-line';
-      line.innerHTML = '💸 <strong>' + formatCurrency(total) + '</strong> commission paid out so far';
-      badge.parentNode.insertBefore(line, badge.nextSibling);
-    }).catch(function () {});
-  }
+  function initHomeLiveTotals() { /* Public totals require a sanitized projection. */ }
 
   // =================================================================
   // F4 — GOALS SYSTEM  (partner Overview widget + persistence)

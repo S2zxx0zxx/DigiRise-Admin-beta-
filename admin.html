@@ -26,6 +26,9 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="css/nexto-premium.css">
   <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="css/workspace.css">
+  <script defer src="js/workspace.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 </head>
 <body class="os-nexto os-admin">
 <!-- SESSION 5: PHASE I1 — Connectivity + queue banner -->
@@ -36,7 +39,7 @@
 </div>
   <!-- Header -->
   <header class="top-header">
-    <div class="header-content">
+    <div class="header-content"><button type="button" class="workspace-menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded="false">☰</button>
       <div class="header-primary-group">
         <a href="index.html" class="logo-area brand-lockup brand-lockup-admin" aria-label="DigiRise OS Admin home" data-testid="brand-lockup-admin">
           <span class="brand-mark brand-mark-admin" aria-hidden="true">
@@ -106,15 +109,15 @@
     </div>
     
     <!-- Nav Tabs -->
-    <nav class="nav-tabs" aria-label="Admin workspace navigation">
+    <nav class="nav-tabs" id="workspace-navigation" aria-label="Admin workspace navigation"><div class="workspace-nav-title">DigiRise<span>Founder workspace</span></div>
       <button class="tab-btn active" data-target="dash-dashboard">Dashboard</button>
       <button class="tab-btn" data-target="dash-partners">Partners</button>
       <button class="tab-btn" data-target="dash-deals">All Deals</button>
       <button class="tab-btn" data-target="dash-payouts">Payouts</button>
       <button class="tab-btn" data-target="dash-announcements">Announcements</button>
       <button class="tab-btn" data-target="dash-settings">Settings</button>
-    </nav>
-  </header>
+    <div class="workspace-nav-footer"><button type="button" class="workspace-command">Search actions <kbd>Ctrl K</kbd></button></div></nav>
+  </header><button type="button" class="workspace-collapse" aria-label="Collapse navigation" aria-controls="workspace-navigation" aria-expanded="true">‹</button><button type="button" class="workspace-backdrop" aria-label="Close navigation" hidden></button>
 
   <!-- Drawer Overlay & Drawer -->
   <div id="drawerOverlay" class="drawer-overlay hidden"></div>

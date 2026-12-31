@@ -1,0 +1,10 @@
+.project-access{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#f4f4f4;color:#161616;box-sizing:border-box}
+.guest-card{width:min(100%,620px);padding:clamp(20px,5vw,42px);border:1px solid #dedede;border-radius:22px;background:#fff;box-sizing:border-box}
+.guest-brand{font-size:.95rem;font-weight:650;letter-spacing:.02em}
+.guest-card h1{margin:.5rem 0 1rem;font-size:clamp(1.5rem,5vw,2.1rem)}
+.guest-card h2{font-size:1.2rem}.guest-card h3{font-size:1rem}
+.guest-card dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px}.guest-card dd{margin:0;overflow-wrap:anywhere}
+.guest-card li{margin:.5rem 0;overflow-wrap:anywhere}.guest-card a{color:#164f9f;text-decoration:underline}
+.guest-card button{padding:.7rem 1rem;border:1px solid #161616;border-radius:10px;background:#161616;color:#fff;cursor:pointer}
+.guest-card a:focus-visible,.guest-card button:focus-visible{outline:2px solid #164f9f;outline-offset:3px}
+.guest-card [hidden]{display:none}

@@ -1,0 +1,6 @@
+.payment-test{padding:12px;border:1px solid #826b26;border-radius:10px;background:#fff9df;color:#563f0b;font-weight:600;line-height:1.45}
+.payment-actions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.payment-actions button{min-height:44px;font:inherit}
+.payment-actions button:not(#open-checkout){background:#fff;color:#161616}
+.payment-actions button:disabled{opacity:.65;cursor:not-allowed}
+.payment-help{font-size:.9rem;line-height:1.5;color:#464646}
