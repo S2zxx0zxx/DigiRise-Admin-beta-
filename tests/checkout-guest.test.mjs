@@ -5,7 +5,7 @@ import {reserveCheckout,checkoutAttempt,finishCheckout,holdCheckout,checkoutResu
 import {checkoutHandler} from '../server/checkout-http.mjs';
 import {createTestOrder} from '../server/checkout-razorpay.mjs';
 import {reconcileProviderPayment} from '../server/razorpay-evidence.mjs';
-import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate} from '../server/guest-access.mjs';
+import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject} from '../server/guest-access.mjs';
 import {guestHandler} from '../server/guest-http.mjs';
 import {readGuestPdf} from '../server/guest-drive.mjs';
 const NOW=Date.now(), founder={role:'founder',uid:'F1',recent:true},partner={role:'partner',uid:'A1',recent:true};
@@ -174,4 +174,34 @@ test('direct paid guest can onboard with no partner ledger; stale refund reporti
  s=onboardGuestProject(s,founder,'order_TEST1',NOW+2);s=issueGuestGrant(s,founder,pid(1),hash(1),NOW+3);s=exchangeGuestGrant(s,hash(1),hash(2),NOW+4);
  assert.equal(guestView(s,hash(2),NOW+5).orderReference,'order_TEST1');assert.equal(s.ledgers,undefined);
  const stale=structuredClone(s);stale.paymentEvidence.pay_TEST1.refundReportedPaise=1;err(()=>guestView(stale,hash(2),NOW+5),'GUEST_ACCESS_REQUIRED');
+});
+
+test('founder project progress is verified, revision-bound, audited and visible only to authorized guest',()=>{
+ let s=paid(fixture(),1);assert.equal(founderProjectView(s,founder,'order_TEST1').status,'not_onboarded');
+ err(()=>founderProjectView(s,partner,'order_TEST1'),'ROLE_FORBIDDEN');
+ s=onboardGuestProject(s,founder,'order_TEST1',NOW+2);
+ const c={action:'milestone',orderId:'order_TEST1',expectedRevision:0,milestoneId:'Scope',status:'in_progress'};
+ err(()=>advanceGuestProject(s,partner,c,NOW+3),'ROLE_FORBIDDEN');
+ err(()=>advanceGuestProject(s,founder,{...c,status:'completed'},NOW+3),'INVALID_PROJECT_TRANSITION');
+ err(()=>advanceGuestProject(s,founder,{action:'projectStatus',orderId:'order_TEST1',expectedRevision:0,status:'delivered'},NOW+3),'INVALID_PROJECT_TRANSITION');
+ s=advanceGuestProject(s,founder,c,NOW+3);
+ err(()=>advanceGuestProject(s,founder,c,NOW+4),'PROJECT_REVIEW_CHANGED');
+ s=advanceGuestProject(s,founder,{...c,expectedRevision:1,status:'completed'},NOW+4);
+ s=advanceGuestProject(s,founder,{action:'projectStatus',orderId:'order_TEST1',expectedRevision:2,status:'delivered'},NOW+5);
+ const view=founderProjectView(s,founder,'order_TEST1');assert.equal(view.status,'delivered');assert.equal(view.revision,3);
+ assert.equal(s.customerProjects[pid(1)].progressAudit['3'].actor,'F1');
+ s=issueGuestGrant(s,founder,pid(1),hash(1),NOW+6);s=exchangeGuestGrant(s,hash(1),hash(2),NOW+7);
+ assert.equal(guestView(s,hash(2),NOW+8).milestones[0].status,'completed');
+ assert.equal(guestView(s,hash(2),NOW+8).status,'delivered');
+ const disputed=structuredClone(s);disputed.paymentEvidence.pay_TEST1.status='disputed';
+ err(()=>advanceGuestProject(disputed,founder,{action:'projectStatus',orderId:'order_TEST1',expectedRevision:3,status:'closed'},NOW+9),'GUEST_ACCESS_REQUIRED');
+});
+test('project HTTP controls require founder and reject stale revisions',async()=>{
+ const p=mockProvider(paid(fixture(),1)),h=guestHandler({env:testEnv,getProvider:async()=>p,now:()=>NOW+20});
+ const send=async(body,token='founderJwt')=>{const r=response();await h(guestReq(body,{authorization:'Bearer '+token}),r);return r};
+ assert.equal((await send({action:'review',orderId:'order_TEST1'},'partnerJwt')).code,403);
+ assert.equal((await send({action:'onboard',orderId:'order_TEST1'})).code,200);
+ const c={action:'milestone',orderId:'order_TEST1',expectedRevision:0,milestoneId:'Scope',status:'in_progress'};
+ assert.equal((await send(c)).code,200);assert.equal((await send(c)).code,409);
+ assert.equal((await send({action:'review',orderId:'order_TEST1'})).body.revision,1);
 });

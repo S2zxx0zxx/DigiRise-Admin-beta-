@@ -133,3 +133,34 @@ export function consumeGuestRate(current,now,cap){
  if(!Number.isSafeInteger(count)||count<0||count>=cap)fail(429,'TRY_LATER');
  return {window,count:count+1};
 }
+
+ // Founder project controls use a server-derived order binding, not a browser customer selector.
+export function founderProjectView(s,actor,orderId){
+ ready(s);requireFounder(actor);id(orderId);
+ const pid=projectIdFor(orderId),p=own(s.customerProjects,pid);
+ if(!p){verifiedOrder(s,orderId);return {projectId:pid,orderReference:orderId,status:'not_onboarded'};}
+ if(p.id!==pid||p.orderId!==orderId)fail(409,'PROJECT_ID_CONFLICT');
+ return {projectId:pid,orderReference:orderId,status:p.status,revision:p.revision??0,accessRevoked:p.accessRevoked===true,
+ milestones:(p.milestones||[]).map(m=>({id:m.id,label:m.label,status:m.status}))};
+}
+export function advanceGuestProject(s,actor,command,now){
+ ready(s);requireFounder(actor);nowOrFail(now);
+ const p=projectFor(s,projectIdFor(command.orderId)),revision=p.revision??0;
+ if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER||
+ !Number.isSafeInteger(command.expectedRevision)||command.expectedRevision!==revision)fail(409,'PROJECT_REVIEW_CHANGED');
+ const next=structuredClone(s),target=next.customerProjects[p.id];
+ if(command.action==='milestone'){
+  const m=target.milestones.find(x=>x.id===command.milestoneId);
+  if(!m||!['confirmed','in_progress','awaiting_customer'].includes(p.status)||
+   !({pending:['in_progress'],in_progress:['completed'],completed:[]}[m.status]||[]).includes(command.status))fail(409,'INVALID_PROJECT_TRANSITION');
+  m.status=command.status;if(target.status==='confirmed')target.status='in_progress';
+ }else if(command.action==='projectStatus'){
+  const transitions={confirmed:['in_progress'],in_progress:['awaiting_customer','delivered'],awaiting_customer:['in_progress','delivered'],delivered:['closed'],closed:[]};
+  if(!(transitions[p.status]||[]).includes(command.status)||
+   (command.status==='delivered'&&!target.milestones.every(m=>m.status==='completed')))fail(409,'INVALID_PROJECT_TRANSITION');
+  target.status=command.status;
+ }else fail(400,'INVALID_GUEST_ACTION');
+ target.revision=revision+1;
+ target.progressAudit??={};target.progressAudit[String(target.revision)]={actor:actor.uid,at:now,action:command.action,status:command.status,...(command.action==='milestone'?{milestoneId:command.milestoneId}:{})};
+ limit(next);return next;
+}

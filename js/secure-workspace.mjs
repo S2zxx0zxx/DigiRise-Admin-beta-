@@ -142,6 +142,30 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
    };
   }catch{if(box.isConnected)notify('Quote review unavailable. Recent verified Founder sign-in and configured catalog are required.')}
  }
+ // Existing payment workspace owns verified project onboarding and progress.
+ function projectControls(box){
+  const form=node('form','v3-form'),order=field(form,'Verified provider order reference'),load=node('button','v3-primary','Review customer project'),result=node('section');
+  load.type='submit';form.append(load);box.append(form,result);
+  async function review(orderId){
+   result.replaceChildren(node('p','','Loading authorized project…'));
+   const call=body=>api('guest',{body});
+   try{
+    const p=await call({action:'review',orderId});if(!result.isConnected)return;
+    result.replaceChildren(node('h3','','Project · '+p.orderReference),node('p','','Status: '+label(p.status)));
+    const run=(name,body)=>{const b=node('button','',name);b.type='button';b.onclick=async()=>{b.disabled=true;try{await call(body);await review(orderId)}catch{result.append(node('p','v3-status','Action not completed. Reload review before retrying.'))}finally{b.disabled=false}};return b};
+    if(p.status==='not_onboarded'){result.append(run('Create verified customer project',{action:'onboard',orderId}));return}
+    if(p.accessRevoked){result.append(node('p','','Guest access revoked. Progress changes require authorized review.'));return}
+    table(result,['Milestone','Status','Action'],p.milestones.map(m=>[m.label,label(m.status),m.status==='pending'?run('Start',{action:'milestone',orderId,expectedRevision:p.revision,milestoneId:m.id,status:'in_progress'}):m.status==='in_progress'?run('Complete',{action:'milestone',orderId,expectedRevision:p.revision,milestoneId:m.id,status:'completed'}):'Completed']));
+    const transitions={confirmed:['in_progress'],in_progress:['awaiting_customer','delivered'],awaiting_customer:['in_progress','delivered'],delivered:['closed'],closed:[]};
+    for(const status of transitions[p.status]||[]){if(status==='delivered'&&!p.milestones.every(m=>m.status==='completed'))continue;result.append(run('Set '+label(status),{action:'projectStatus',orderId,expectedRevision:p.revision,status}))}
+    const issue=node('button','','Create one-time guest link');issue.type='button';
+    issue.onclick=async()=>{issue.disabled=true;try{const v=await call({action:'issue',projectId:p.projectId});const output=node('input');output.readOnly=true;output.value=location.origin+v.path;output.setAttribute('aria-label','One-time private guest link');result.append(node('p','','Share privately with the verified customer. Link expires in 15 minutes.'),output);output.select()}catch{result.append(node('p','v3-status','Guest link unavailable.'))}finally{issue.disabled=false}};
+    const revoke=node('button','','Revoke guest access');revoke.type='button';revoke.onclick=async()=>{if(!confirm('Revoke all guest access to this project?'))return;revoke.disabled=true;try{await call({action:'revoke',projectId:p.projectId});await review(orderId)}catch{result.append(node('p','v3-status','Revocation not confirmed.'))}finally{revoke.disabled=false}};
+    result.append(issue,revoke);
+   }catch{if(result.isConnected)result.replaceChildren(node('p','v3-status','Project review unavailable. Verify payment reference, recent Founder MFA and staging configuration.'))}
+  }
+  form.onsubmit=async e=>{e.preventDefault();if(load.disabled)return;load.disabled=true;try{await review(order.value.trim())}finally{load.disabled=false}};
+ }
  async function navigate(key){
   active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
   const still=()=>version===seq&&!root.hidden;
@@ -228,6 +252,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      const control=x.attribution==='none'?'No partner attribution':x.status==='verified'&&typeof x.partnerId==='string'?action('Credit verified payment',()=>api('finance',{body:{type:'credit',id:op,partnerId:x.partnerId,evidenceId:x.id}})):x.status==='disputed'&&x.refundPolicyConfigured&&!x.chargebackReviewRequired?action('Reconcile verified refunds',()=>api('finance',{body:{type:'reconcileRefunds',id:op,partnerId:x.partnerId,evidenceId:x.id}})):'Review required / no verified credit';
      return [x.paymentId,x.attribution==='none'?'Direct customer':x.partnerId,money(x.amountPaise),money(x.refundReconciledPaise??0),label(x.status),control];
     });
+    if(role==='founder')projectControls(card('Verified customer projects'));
    }else if(key==='payouts'||key==='wallet'||key==='commission'){
     const d=key==='payouts'?await list('payouts'):null;
     const f=role==='partner'?await api('finance',{partnerId:overview.partnerId}):null;
