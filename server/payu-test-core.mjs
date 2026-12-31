@@ -1,0 +1,66 @@
+// Additive, inert sandbox-only PayU protocol candidate. No networking or persistence.
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
+import {FinanceError} from './finance.mjs';
+export const PAYMENT_URL='https://test.payu.in/_payment';
+export const VERIFY_URL='https://test.payu.in/merchant/postservice?form=2';
+const fail=(code,status=400)=>{throw new FinanceError(status,code)};
+const hash=fields=>createHash('sha512').update(fields.join('|'),'utf8').digest('hex');
+const exact=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const text=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&!/[|\u0000-\u001f\u007f\uFFFD]/u.test(v)&&v.trim()===v;
+const txn=v=>typeof v==='string'&&/^drp_[a-f0-9]{20}$/.test(v);
+export function newPayuTestTransactionId(){return 'drp_'+randomBytes(10).toString('hex')}
+function config(c){
+ if(c?.mode!=='test'||!text(c.key,128)||!text(c.salt,256)||c.salt.length<16)fail('PAYU_TEST_NOT_CONFIGURED',503);
+ return c;
+}
+function decimal(p){
+ if(!Number.isSafeInteger(p)||p<=0)fail('PAYU_AMOUNT_INVALID');
+ return String(BigInt(p)/100n)+'.'+String(BigInt(p)%100n).padStart(2,'0');
+}
+function parseAmount(v){
+ if(typeof v!=='string'||! /^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/.test(v))fail('PAYU_AMOUNT_INVALID');
+ const [whole,fraction='']=v.split('.');
+ const p=BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0'));
+ if(p>BigInt(Number.MAX_SAFE_INTEGER))fail('PAYU_AMOUNT_INVALID');
+ return Number(p);
+}
+function binding(q){
+ if(!txn(q?.txnid)||q.currency!=='INR'||!text(q.productinfo,100)||!text(q.firstname,60)||!text(q.email,254)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q.email)||!/^\d{10}$/.test(q.phone||''))fail('PAYU_BINDING_INVALID');
+ return {txnid:q.txnid,amount:decimal(q.amountPaise),productinfo:q.productinfo,firstname:q.firstname,email:q.email,phone:q.phone,udf1:'digirise-test',udf2:'',udf3:'',udf4:'',udf5:''};
+}
+function callbackURL(origin){
+ try{const u=new URL(origin);if(u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port||u.hostname==='digiriseindia.tech'||u.hostname.endsWith('.digiriseindia.tech')===false)fail('PAYU_CALLBACK_ORIGIN_INVALID');return origin+'/api/payu-callback'}catch{fail('PAYU_CALLBACK_ORIGIN_INVALID')}
+}
+export function buildPayuTestForm(c,q,isolatedOrigin){
+ const {key,salt}=config(c),b=binding(q),callback=callbackURL(isolatedOrigin);
+ const signature=hash([key,b.txnid,b.amount,b.productinfo,b.firstname,b.email,b.udf1,b.udf2,b.udf3,b.udf4,b.udf5,'','','','','',salt]);
+ return {action:PAYMENT_URL,method:'POST',fields:{key,...b,surl:callback,furl:callback,hash:signature}};
+}
+function parseForm(raw){
+ if(typeof raw!=='string'||Buffer.byteLength(raw)>16384||/%(?![a-f0-9]{2})/i.test(raw))fail('PAYU_CALLBACK_INVALID');
+ const result=Object.create(null);
+ for(const[k,v]of new URLSearchParams(raw)){if(!/^[a-zA-Z0-9_]{1,80}$/.test(k)||Object.hasOwn(result,k)||v.includes('\uFFFD')||/[\u0000-\u001f\u007f]/u.test(v))fail('PAYU_CALLBACK_INVALID');result[k]=v}
+ return result;
+}
+export function validatePayuTestCallback(c,q,raw){
+ const{key,salt}=config(c),b=binding(q),f=parseForm(raw);
+ if(!exact(f.key,key)||!['success','failure','pending','userCancelled'].includes(f.status)||! /^[0-9a-f]{128}$/i.test(f.hash||''))fail('PAYU_CALLBACK_INVALID');
+ if(f.splitInfo||f.additionalCharges||f.additional_charges)fail('PAYU_CALLBACK_UNSUPPORTED');
+ for(const k of ['txnid','productinfo','firstname','email','udf1','udf2','udf3','udf4','udf5'])if(f[k]!==b[k])fail('PAYU_CALLBACK_BINDING_MISMATCH');
+ if(parseAmount(f.amount)!==q.amountPaise)fail('PAYU_CALLBACK_BINDING_MISMATCH');
+ const signature=hash([salt,f.status,'','','','','',f.udf5,f.udf4,f.udf3,f.udf2,f.udf1,f.email,f.firstname,f.productinfo,f.amount,f.txnid,f.key]);
+ if(!exact(signature,f.hash.toLowerCase()))fail('PAYU_CALLBACK_SIGNATURE_INVALID',401);
+ // The signed callback is only a signal to perform independent verification.
+ return {txnid:b.txnid,status:'verification_required'};
+}
+export function buildPayuTestVerifyRequest(c,q){
+ const{key,salt}=config(c),{txnid}=binding(q),command='verify_payment';
+ return {url:VERIFY_URL,method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({key,command,var1:txnid,hash:hash([key,command,txnid,salt])}).toString()};
+}
+export function verifiedPayuTestCapture(c,q,response){
+ const{key}=config(c),b=binding(q),details=response?.transaction_details;
+ if(response?.status!==1||!details||typeof details!=='object'||Array.isArray(details)||Object.keys(details).length!==1||!Object.hasOwn(details,b.txnid))fail('PAYU_CAPTURE_UNVERIFIED',409);
+ const r=details[b.txnid];
+ if(!r||r.txnid!==b.txnid||typeof r.mihpayid!=='string'||!/^\d{1,40}$/.test(r.mihpayid)||r.status!=='success'||r.unmappedstatus!=='captured'||r.productinfo!==b.productinfo||r.firstname!==b.firstname||r.udf1!==b.udf1||(r.key!==undefined&&!exact(r.key,key))||(r.email!==undefined&&r.email!==b.email)||(r.currency!==undefined&&r.currency!=='INR')||parseAmount(r.amt)!==q.amountPaise||parseAmount(r.transaction_amount)!==q.amountPaise||(r.additional_charges!==undefined&&parseAmount(r.additional_charges)!==0)||r.splitInfo)fail('PAYU_CAPTURE_UNVERIFIED',409);
+ return {provider:'payu_test',txnid:b.txnid,paymentId:r.mihpayid,currency:'INR',amountPaise:q.amountPaise,status:'captured'};
+}

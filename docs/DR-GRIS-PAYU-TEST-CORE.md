@@ -1,0 +1,7 @@
+# PayU sandbox protocol candidate
+
+This additive module is not imported by any route or UI. Existing Razorpay history and all financial/quote reducers are untouched. It builds only sandbox requests with explicit test configuration, and does not execute any request or mutate data. No live provider keys or endpoint support. Use a separate authenticated DigiRise test merchant; a mode string cannot prove key provenance. No FinCo key reuse. Credentials are not placed in source, client output, logs or CI.
+
+Before route integration: verify approved distinct isolated Firebase project/default DB, test merchant identity, exact HTTPS callback origin and route; persist a unique drp_ transaction ID, immutable quote and merchant binding before any form redirect. Callback validation is not capture. The independent authenticated Verify Payment response must match canonical amount, provider status, ID and context, then use a separately reviewed atomic payment evidence reducer. A missing or conflicting record must fail closed. No automatic retry for new attempts, no refund or settlement support in this candidate. Add real staged callback, cross-user/quote isolation, idempotency, refund workflows, exact provider delivery and regression gates before activation. No production or provider acceptance is claimed.
+
+Official docs: https://docs.payu.in/docs/payu-hosted-checkout-build-integration ; https://docs.payu.in/docs/hashing-request-and-response ; https://docs.payu.in/reference/verify_payment_api ; https://docs.payu.in/docs/generate-test-merchant-key-and-salt .
