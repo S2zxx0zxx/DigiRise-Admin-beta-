@@ -224,6 +224,13 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      if(d.finance.reviewRequired)message('Payment reversal review pending. New financial actions are paused.');
     }
     const b=card('Pipeline');table(b,['Stage','Deals'],Object.entries(d.dealCounts).map(([k,v])=>[label(k),v]));
+    if(role==='partner'&&d.planning){
+     const goals=card('Monthly deal goals'),goalForm=node('form','v3-form'),month=field(goalForm,'Month (YYYY-MM)','month'),target=field(goalForm,'Target deals (1–50)','number');
+     target.min='1';target.max='50';target.step='1';submit(goalForm,'Save monthly goal',()=>({type:'setMonthlyGoal',month:month.value,target:Number(target.value)}));goals.append(goalForm);
+     table(goals,['Month','Target deals'],d.planning.goals.map(g=>[g.month,g.target]));
+     const follow=card('Upcoming and overdue follow-ups');table(follow,['Deal','Due date','Reminder note'],d.planning.followups.map(x=>[x.name,x.dueDate,x.note||'']));
+     follow.append(node('p','','Dates are India calendar dates. Update or clear reminders in Pipeline. No payment or automatic customer contact is triggered.'));
+    }
     if(Number.isSafeInteger(d.intakeCount)&&d.intakeCounts){
      const incoming=card('Website inquiries');incoming.append(node('p','','Accepted canonical leads; not verified contracts or won deals.'));
      table(incoming,['Status','Inquiries'],Object.entries(d.intakeCounts).map(([k,v])=>[label(k),v]));
@@ -266,8 +273,19 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
        }
       }else for(const stage of stages[x.stage]||[]){const operationId=crypto.randomUUID();controls.append(action(label(stage),()=>api('business',{body:{type:'stageDeal',id:operationId,dealId:x.id,stage}})))}
       cells.push(controls);
+     }else{
+      const controls=node('div');
+      if(x.canSetFollowup){
+       const form=node('form','v3-form'),due=field(form,'Follow-up date','date'),note=field(form,'Reminder note');
+       due.required=true;note.required=false;note.maxLength=240;
+       due.value=x.followup?.dueDate||'';note.value=x.followup?.note||'';
+       submit(form,'Save follow-up',()=>({type:'setFollowup',dealId:x.id,dueDate:due.value,note:note.value}));
+       controls.append(form);
+       if(x.followup){const op=crypto.randomUUID();controls.append(action('Clear follow-up',()=>api('business',{body:{type:'setFollowup',id:op,dealId:x.id,dueDate:null,note:''}})))}
+      }else controls.append(node('span','','No active follow-up'));
+      cells.push(controls);
      }return cells;
-    };showList('deals','Deals and website inquiries',d,['Client','Service','Stage / Lead status','Quoted price',...(role==='founder'?['Next action']:[])],rows);
+    };showList('deals','Deals and website inquiries',d,['Client','Service','Stage / Lead status','Quoted price',role==='founder'?'Next action':'Follow-up'],rows);
    }else if(key==='new'){
     const d=await list('catalog');if(!still())return;heading(title,'Submit a lead with authorized contact details. No commission is credited until collection is verified.');
     const b=card('Deal details'),form=node('form','v3-form');

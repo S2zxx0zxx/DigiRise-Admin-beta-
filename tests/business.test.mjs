@@ -58,3 +58,26 @@ test('payout evidence review is founder-only and hides bank references',()=>{
  assert.equal(businessView(s,owner,'payouts').items[0].review.reviewStatus,'reconciliation_required');
  assert.equal(businessView(s,owner,'payouts').items[0].review.canSettle,false);
 });
+
+test('partner follow-ups and monthly goals are scoped, valid, idempotent and non-financial',()=>{
+ const t=Date.parse('2026-12-31T06:00:00Z');
+ let s=businessCommand(root(),owner,service,t);
+ s=businessCommand(s,p1,deal,t);
+ const follow={type:'setFollowup',id:'F1',dealId:'DEAL1',dueDate:'2027-01-02',note:'Review requirements'};
+ err(()=>businessCommand(s,p2,follow,t),'DEAL_FORBIDDEN');
+ err(()=>businessCommand(s,p1,{...follow,dueDate:'2026-12-30'},t),'INVALID_FOLLOWUP_DATE');
+ err(()=>businessCommand(s,p1,{...follow,dueDate:'2027-02-30'},t),'INVALID_FOLLOWUP_DATE');
+ s=businessCommand(s,p1,follow,t);
+ assert.equal(businessCommand(s,p1,follow,t),s);
+ assert.equal(businessView(s,p1,'deals').items[0].followup.dueDate,'2027-01-02');
+ assert.equal(businessView(s,p2,'overview').planning.followups.length,0);
+ assert.equal(businessView(s,p1,'overview').planning.followups.length,1);
+ const goal={type:'setMonthlyGoal',id:'G1',month:'2027-01',target:5};
+ err(()=>businessCommand(s,p1,{...goal,target:51},t),'INVALID_GOAL');
+ s=businessCommand(s,p1,goal,t);
+ assert.deepEqual(businessView(s,p1,'overview').planning.goals,[{month:'2027-01',target:5}]);
+ assert.equal(businessView(s,p2,'overview').planning.goals.length,0);
+ assert.equal(businessView(s,p1,'overview').finance.available,0);
+ s=businessCommand(s,p1,{...follow,id:'F2',dueDate:null,note:''},t);
+ assert.equal(businessView(s,p1,'overview').planning.followups.length,0);
+});

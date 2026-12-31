@@ -15,7 +15,9 @@ const schema={
  announce:['id','type','title','message'],
  readNotification:['id','type','notificationId'],
  publishResource:['id','type','resourceId','category','title','content','active'],
- attributeReferral:['id','type','referrerId','inviteeId','evidenceId']
+ attributeReferral:['id','type','referrerId','inviteeId','evidenceId'],
+ setFollowup:['id','type','dealId','dueDate','note'],
+ setMonthlyGoal:['id','type','month','target']
 };
 export function parseBusinessCommand(input){
  if(!input||typeof input!=='object'||!Object.hasOwn(schema,input.type)||Object.keys(input).length!==schema[input.type].length||schema[input.type].some(k=>!Object.hasOwn(input,k)))fail(400,'INVALID_COMMAND');
@@ -42,6 +44,14 @@ export function parseBusinessCommand(input){
    if(!['sales','service','guidelines','onboarding'].includes(input.category)||typeof input.active!=='boolean')fail(400,'INVALID_RESOURCE');
    return {...c,resourceId:id(input.resourceId),category:input.category,title:text(input.title,2,120),content:text(input.content,2,2500),active:input.active};
   case 'attributeReferral':return {...c,referrerId:id(input.referrerId),inviteeId:id(input.inviteeId),evidenceId:id(input.evidenceId)};
+  case 'setFollowup':{
+   if(input.dueDate!==null&&(typeof input.dueDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)||!Number.isFinite(Date.parse(input.dueDate+'T00:00:00Z'))||new Date(input.dueDate+'T00:00:00Z').toISOString().slice(0,10)!==input.dueDate))fail(400,'INVALID_FOLLOWUP_DATE');
+   if(typeof input.note!=='string'||input.note.length>240||/[\p{Cc}\p{Cf}]/u.test(input.note))fail(400,'INVALID_TEXT');
+   return {...c,dealId:id(input.dealId),dueDate:input.dueDate,note:input.note.trim()};
+  }
+  case 'setMonthlyGoal':
+   if(typeof input.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)||!Number.isInteger(input.target)||input.target<1||input.target>50)fail(400,'INVALID_GOAL');
+   return {...c,month:input.month,target:input.target};
  }
 }
 function access(state,actor,write=false){
@@ -62,6 +72,16 @@ function paginate(entries,cursor){
 }
 const explicitlyAssigned=(d,pid)=>d.partnerId===pid&&d.assignmentAuthorized===true&&typeof d.assignmentApprovedBy==='string'&&Number.isSafeInteger(d.assignmentVersion)&&d.assignmentVersion>0;
 const canonicalOpen=d=>['new','qualified'].includes(d.canonicalLead?.status);
+const workingDeal=d=>d.canonicalLead?canonicalOpen(d):['new','contacted','qualified','proposal'].includes(d.stage);
+const istDate=n=>new Date(n+19_800_000).toISOString().slice(0,10);
+function ownFollowup(b,d,pid){
+ const r=own(own(b.partnerFollowups,pid),d.id);
+ return r&&r.assignmentVersion===(d.canonicalLead?d.assignmentVersion:0)?{dueDate:r.dueDate,note:r.note,updatedAt:r.updatedAt}:null;
+}
+function partnerPlanning(b,deals,pid){
+ return {goals:Object.entries(own(b.partnerGoals,pid)||{}).sort(([a],[z])=>z.localeCompare(a)).slice(0,12).map(([month,target])=>({month,target})),
+ followups:deals.filter(workingDeal).map(d=>({dealId:d.id,name:d.name,...(ownFollowup(b,d,pid)||{})})).filter(d=>d.dueDate).sort((a,z)=>a.dueDate.localeCompare(z.dueDate)).slice(0,50)};
+}
 const assignable=d=>!!d.canonicalLead&&!['partner','feedback'].includes(d.canonicalLead.kind)&&canonicalOpen(d);
 // Preserve actual legacy rows; strip internal receipts/digests and unnecessary
 // intake fields from every canonical projection returned to a partner.
@@ -86,7 +106,7 @@ export function businessView(state,actor,view,cursor){
  if(cursor)id(cursor);
  const deals=Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId));
  if(view==='catalog')return paginate(Object.values(b.services||{}).filter(s=>scope.founder||s.active),cursor);
- if(view==='deals'){const page=paginate(deals,cursor);return {...page,items:page.items.map(d=>dealView(d,scope,state))}}
+ if(view==='deals'){const page=paginate(deals,cursor);return {...page,items:page.items.map(d=>({...dealView(d,scope,state),...(!scope.founder&&workingDeal(d)?{followup:ownFollowup(b,d,scope.partnerId),canSetFollowup:true}:{})}))}}
  if(view==='clients'){
   const grouped=new Map();
   for(const d of ordered(deals)){
@@ -137,14 +157,14 @@ export function businessView(state,actor,view,cursor){
   const counts=Object.fromEntries(stages.map(s=>[s,legacyDeals.filter(d=>d.stage===s).length]));
   const intakeCounts=Object.fromEntries(['new','qualified','closed','cancelled'].map(s=>[s,canonical.filter(d=>d.canonicalLead.status===s).length]));
   const ledger=scope.founder?null:own(state.ledgers,scope.partnerId);
-  return {role:actor.role,partnerId:scope.partnerId??null,dealCounts:counts,dealCount:legacyDeals.length,intakeCounts,intakeCount:canonical.length,finance:ledger?{...financeTotals(ledger),...(reviewRequired(state,scope.partnerId)?{reviewRequired:true}:{})}:null};
+  return {role:actor.role,partnerId:scope.partnerId??null,dealCounts:counts,dealCount:legacyDeals.length,intakeCounts,intakeCount:canonical.length,finance:ledger?{...financeTotals(ledger),...(reviewRequired(state,scope.partnerId)?{reviewRequired:true}:{})}:null,...(!scope.founder?{planning:partnerPlanning(b,deals,scope.partnerId)}:{})};
  }
  fail(400,'INVALID_VIEW');
 }
 export function businessCommand(state,actor,input,now){
  const scope=access(state,actor,true),c=parseBusinessCommand(input);
  if(!Number.isSafeInteger(now)||now<0)fail(500,'INVALID_TIME');
- const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral']:['submitDeal','readNotification'];
+ const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral']:['submitDeal','readNotification','setFollowup','setMonthlyGoal'];
  if(!roleAllowed.includes(c.type))fail(403,'OPERATION_FORBIDDEN');
  const fingerprint=createHash('sha256').update(JSON.stringify(c)).digest('hex'),old=own(state.business.operations,c.id);
  if(old){if(old.actorUid!==actor.uid||old.fingerprint!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT');return state}
@@ -200,6 +220,20 @@ export function businessCommand(state,actor,input,now){
   if(!active.has(c.referrerId)||!active.has(c.inviteeId)||!evidence||evidence.status!=='verified'||evidence.referrerId!==c.referrerId||evidence.inviteeId!==c.inviteeId)fail(409,'REFERRAL_NOT_VERIFIED');
   if(own(b.referrals,c.inviteeId))fail(409,'REFERRAL_ALREADY_ATTRIBUTED');
   b.referrals[c.inviteeId]={id:c.inviteeId,referrerId:c.referrerId,inviteeId:c.inviteeId,evidenceId:c.evidenceId,createdAt:now};target=c.inviteeId;
+ }else if(c.type==='setFollowup'){
+  const d=own(b.deals,c.dealId);
+  if(!d||!workingDeal(d)||(d.canonicalLead?!explicitlyAssigned(d,scope.partnerId):d.partnerId!==scope.partnerId))fail(403,'DEAL_FORBIDDEN');
+  const today=istDate(now),maxDate=istDate(now+366*86400000);
+  if(c.dueDate!==null&&(c.dueDate<today||c.dueDate>maxDate))fail(400,'INVALID_FOLLOWUP_DATE');
+  b.partnerFollowups??={};b.partnerFollowups[scope.partnerId]??={};
+  if(c.dueDate===null)delete b.partnerFollowups[scope.partnerId][d.id];
+  else b.partnerFollowups[scope.partnerId][d.id]={dueDate:c.dueDate,note:c.note,assignmentVersion:d.canonicalLead?d.assignmentVersion:0,updatedAt:now};
+  target=d.id;
+ }else if(c.type==='setMonthlyGoal'){
+  const today=istDate(now).slice(0,7),maxMonth=istDate(now+366*86400000).slice(0,7);
+  if(c.month<today||c.month>maxMonth)fail(400,'INVALID_GOAL');
+  b.partnerGoals??={};b.partnerGoals[scope.partnerId]??={};b.partnerGoals[scope.partnerId][c.month]=c.target;
+  target=scope.partnerId+'_'+c.month;
  }else{
   const n=own(b.notifications,c.notificationId);
   if(!n||n.partnerId!==scope.partnerId||n.canonicalLeadAssignment&&!explicitlyAssigned(own(b.deals,n.dealId)||{},scope.partnerId))fail(403,'NOTIFICATION_FORBIDDEN');
