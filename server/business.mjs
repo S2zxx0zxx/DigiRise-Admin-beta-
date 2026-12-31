@@ -124,8 +124,8 @@ function workspacePreferences(b,actor){
 export function businessView(state,actor,view,cursor){
  const scope=access(state,actor),b=state.business;
  if(cursor)id(cursor);
- const deals=Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId));
  if(view==='profile')return workspacePreferences(b,actor);
+ const deals=Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId));
  if(view==='catalog')return paginate(Object.values(b.services||{}).filter(s=>scope.founder||s.active),cursor);
  if(view==='deals'){const page=paginate(deals,cursor);return {...page,items:page.items.map(d=>({...dealView(d,scope,state),...(!scope.founder&&workingDeal(d)?{followup:ownFollowup(b,d,scope.partnerId),canSetFollowup:true}:{})}))}}
  if(view==='clients'){

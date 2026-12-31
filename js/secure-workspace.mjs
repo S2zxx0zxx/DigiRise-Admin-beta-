@@ -9,7 +9,8 @@ function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a
 export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActions}){
  const root=document.getElementById('secure-workspace');
  if(!auth?.currentUser||!root)return false;
- let overview,ending=false,disposeSession=()=>{};
+ let overview,ending=false,disposeSession=()=>{},readEpoch=0;
+ const pendingReads=new Map();
  async function endSession(reason){if(ending)return;ending=true;disposeSession();root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit(reason)}
  async function api(path,{view,cursor,partnerId,leadId,body}={}){
   if(!auth.currentUser)throw Error('Session expired');
@@ -17,10 +18,18 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
   // Role/assignment may have changed since the previous screen. Private
   // navigation always reauthorizes against server state; no data cache.
   const key=path+'?'+q.toString();
-  const token=await auth.currentUser.getIdToken();
+  const user=auth.currentUser,readKey=readEpoch+':'+user.uid+':'+key;
+  if(!body&&pendingReads.has(readKey))return pendingReads.get(readKey);
+  const invoke=async()=>{
+  const token=await user.getIdToken();
+  if(ending||auth.currentUser!==user)throw Error('Session ended');
   const r=await fetch('/api/'+key,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
   const data=await r.json();if(!r.ok){if(sessionActions&&(r.status===401||['PARTNER_FORBIDDEN','AUTH_REQUIRED','ROLE_FORBIDDEN'].includes(data.error)))await endSession(r.status===401?'session-expired':'account-restricted');throw Object.assign(Error(data.error||'Service unavailable'),{status:r.status})}if(ending)throw Error('Session ended');
   return data;
+  };
+  if(body)return invoke();
+  const pending=invoke();pendingReads.set(readKey,pending);
+  try{return await pending}finally{if(pendingReads.get(readKey)===pending)pendingReads.delete(readKey)}
  }
  try{overview=await api('business',{view:'overview'});if(overview.role!==role)return false}catch{return false}
  const items=role==='founder'?admin:partner;
@@ -258,12 +267,12 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
   form.onsubmit=async e=>{e.preventDefault();if(load.disabled)return;load.disabled=true;try{await review(order.value.trim())}finally{load.disabled=false}};
  }
  async function navigate(key){
-  active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
+  active=key;readEpoch++;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
   const still=()=>version===seq&&!root.hidden&&!ending;
   try{
    const title=current.textContent;
    if(key==='overview'||key==='reports'){
-    const d=await api('business',{view:'overview'});if(!still())return;heading(title,'Current recorded activity. Deal stages do not represent collected revenue.');
+    const d=version===1&&key==='overview'?overview:await api('business',{view:'overview'});if(!still())return;heading(title,'Current recorded activity. Deal stages do not represent collected revenue.');
     stat([['Total deals',d.dealCount],['Qualified',d.dealCounts.qualified],['Proposal',d.dealCounts.proposal],['Won deals',d.dealCounts.won]]);
     if(d.finance){
      stat([['Available commission',money(d.finance.available)],['Reserved',money(d.finance.reserved)],['Settled',money(d.finance.debits)]]);
