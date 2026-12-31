@@ -28,7 +28,7 @@ function verifiedOrder(s,orderId){
   !p||p.status!=='verified'||p.paymentId!==paymentId||(p.orderId&&p.orderId!==orderId)||p.currency!=='INR'||p.amountPaise!==o.amountPaise||p.dealId!==o.dealId||p.partnerId!==o.partnerId||!['partner','none'].includes(o.attribution)||(o.attribution==='none'&&(p.attribution!=='none'||o.partnerId!==undefined||o.dealId!==undefined||o.commissionBps!==0)))accessError();
  // Partial or disputed payment is never automatically entitled to guest access.
  // An authorized, exact refund/access decision is a separate workflow.
- if(p.amountRefundedPaise>0||p.refundReconciledPaise>0||p.refundReportedPaise>0||p.refundedPaise>0||p.amount_refunded>0)accessError();
+ if(p.chargebackReviewRequired===true||p.amountRefundedPaise>0||p.refundReconciledPaise>0||p.refundReportedPaise>0||p.refundedPaise>0||p.amount_refunded>0)accessError();
  return {order:o,paymentId};
 }
 function projectFor(s,projectId){
@@ -50,7 +50,10 @@ function validTemplate(q){
 // Founder-approved onboarding from same authoritative checkout/payment state.
 // Never create from a browser redirect, quote intent, arbitrary contact or deal stage.
 export function onboardGuestProject(s,actor,orderId,now){
- ready(s);requireFounder(actor);id(orderId);nowOrFail(now);
+ ready(s);requireFounder(actor);return createVerifiedProject(s,orderId,now,actor.uid,'founder_review');
+}
+function createVerifiedProject(s,orderId,now,approvedBy,source){
+ id(orderId);nowOrFail(now);
  const {order:o,paymentId}=verifiedOrder(s,orderId);
  if(!Number.isSafeInteger(o.quoteRevision)||o.quoteRevision<1||!validId(o.approvedBy)||!isTime(o.approvedAt)||!validTemplate(o))fail(409,'APPROVED_PROJECT_SCOPE_REQUIRED');
  const pid=projectIdFor(orderId),old=own(s.customerProjects,pid);
@@ -61,8 +64,20 @@ export function onboardGuestProject(s,actor,orderId,now){
  const next=structuredClone(s);next.customerProjects??={};
  next.customerProjects[pid]={id:pid,customerId:o.customerId,orderId,quoteId:o.quoteId,paymentId,status:'confirmed',guestEpoch:0,accessRevoked:false,
   milestones:o.milestones.map(m=>({id:m.id,label:m.label,status:'pending'})),documents:{},
-  createdAt:now,approvedBy:actor.uid,assignedPartnerId:null};
+  createdAt:now,approvedBy,creationSource:source,assignedPartnerId:null};
  limit(next);return next;
+}
+// Called only by the authenticated provider reconciliation path after its
+// payment evidence transaction has committed. No synthetic founder principal,
+// no external side effect, no customer link or message sent automatically.
+export function autoOnboardCapturedOrder(s,orderId,paymentId,now){
+ if(s?.guestAccess?.enabled!==true||s.guestAccess.autoOnboardEnabled!==true)return s;
+ ready(s);id(orderId);id(paymentId);nowOrFail(now);
+ const p=own(s.paymentEvidence,paymentId),o=own(s.checkoutOrders,orderId);
+ if(own(s.checkoutOrderClaims,orderId)!==paymentId||!p||p.paymentId!==paymentId||p.orderId!==orderId||!o)return s;
+ if(p.status!=='verified'||p.chargebackReviewRequired===true||[p.refundReportedPaise,p.refundReconciledPaise,p.amountRefundedPaise,p.refundedPaise,p.amount_refunded].some(x=>x>0))return s;
+ if(o.approvalSource!=='founder_catalog_v1'||typeof o.commercialSnapshotDigest!=='string'||!/^[a-f0-9]{64}$/.test(o.commercialSnapshotDigest))return s;
+ return createVerifiedProject(s,orderId,now,o.approvedBy,'verified_provider_capture');
 }
 export function issueGuestGrant(s,actor,projectId,grantHash,now){
  ready(s);requireFounder(actor);id(projectId);hash(grantHash);nowOrFail(now);

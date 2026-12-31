@@ -5,7 +5,7 @@ import {reserveCheckout,checkoutAttempt,finishCheckout,holdCheckout,checkoutResu
 import {checkoutHandler} from '../server/checkout-http.mjs';
 import {createTestOrder} from '../server/checkout-razorpay.mjs';
 import {reconcileProviderPayment} from '../server/razorpay-evidence.mjs';
-import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument} from '../server/guest-access.mjs';
+import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument,autoOnboardCapturedOrder} from '../server/guest-access.mjs';
 import {guestHandler} from '../server/guest-http.mjs';
 import {readGuestPdf,inspectGuestPdf} from '../server/guest-drive.mjs';
 const NOW=Date.now(), founder={role:'founder',uid:'F1',recent:true},partner={role:'partner',uid:'A1',recent:true};
@@ -232,4 +232,21 @@ test('Drive document inspection derives digest and size from bounded provider by
  const d=await inspectGuestPdf({credential,fileId,fetcher});assert.deepEqual(d,{fileId,mimeType:'application/pdf',byteLength:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
  assert.deepEqual(await readGuestPdf({credential,doc:d,fetcher}),bytes);
  meta.permissions.push({type:'domain',role:'reader'});await assert.rejects(inspectGuestPdf({credential,fileId,fetcher}));
+});
+
+test('automatic onboarding requires explicit enablement, canonical approval and independently captured evidence; replay is idempotent',()=>{
+ let s=paid(fixture(),1);
+ assert.equal(autoOnboardCapturedOrder(s,'order_TEST1','pay_TEST1',NOW+5),s);
+ s.guestAccess.autoOnboardEnabled=true;
+ assert.equal(autoOnboardCapturedOrder(s,'order_TEST1','pay_TEST1',NOW+5),s);
+ s.checkoutOrders.order_TEST1.approvalSource='founder_catalog_v1';s.checkoutOrders.order_TEST1.commercialSnapshotDigest='a'.repeat(64);
+ assert.equal(autoOnboardCapturedOrder(s,'order_TEST1','pay_OTHER',NOW+5),s);
+ const disputed=structuredClone(s);disputed.paymentEvidence.pay_TEST1.status='disputed';
+ assert.equal(autoOnboardCapturedOrder(disputed,'order_TEST1','pay_TEST1',NOW+5),disputed);
+ const next=autoOnboardCapturedOrder(s,'order_TEST1','pay_TEST1',NOW+5);
+ assert.equal(next.customerProjects[pid(1)].creationSource,'verified_provider_capture');
+ assert.equal(next.customerProjects[pid(1)].approvedBy,'F1');assert.equal(next.customerProjects[pid(1)].assignedPartnerId,null);
+ assert.equal(next.customerProjects[pid(1)].milestones[0].status,'pending');
+ assert.equal(autoOnboardCapturedOrder(next,'order_TEST1','pay_TEST1',NOW+6),next);
+ assert.equal(next.guestAccess.grants,undefined);assert.equal(next.ledgers,undefined);
 });
