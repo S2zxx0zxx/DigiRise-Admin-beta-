@@ -83,7 +83,10 @@ test('settlement evidence must match the exact payout and global canonical refer
 });
 test('rejected payout frees reservation; stale settle fails',()=>{
  let s=executeFinance(executeFinance(fixture(),founder,credit),partner,reserve);
- s=executeFinance(s,founder,{type:'reject',id:'REJ',partnerId:'P1',payoutId:'OUT1'});
+ const reject={type:'reject',id:'REJ',partnerId:'P1',payoutId:'OUT1'};
+ error(()=>executeFinance(s,founder,reject),'SETTLEMENT_RECONCILIATION_REQUIRED');
+ const proof=s.settlementEvidence.S1;delete s.settlementEvidence.S1;
+ s=executeFinance(s,founder,reject);s.settlementEvidence.S1=proof;
  assert.equal(viewFinance(s,partner,'P1').available,250000);
  error(()=>executeFinance(s,founder,settle),'LEDGER_CONFLICT');
 });
@@ -119,3 +122,10 @@ test('approved bonus is separately evidence-gated, globally unique and marked as
 });
 
 test('payout reservation requires a verified server-owned destination',()=>{const s=executeFinance(fixture(),founder,credit);delete s.payoutDestinations.P1;error(()=>executeFinance(s,partner,reserve),'PAYOUT_DESTINATION_NOT_VERIFIED')});
+
+test('ambiguous settlement records prevent both payout release and settlement',()=>{
+ const s=executeFinance(executeFinance(fixture(),founder,credit),partner,reserve);
+ s.settlementEvidence.S3={...s.settlementEvidence.S1,reference:'OTHER',status:'pending'};
+ error(()=>executeFinance(s,founder,settle),'SETTLEMENT_RECONCILIATION_REQUIRED');
+ error(()=>executeFinance(s,founder,{type:'reject',id:'REJ',partnerId:'P1',payoutId:'OUT1'}),'SETTLEMENT_RECONCILIATION_REQUIRED');
+});

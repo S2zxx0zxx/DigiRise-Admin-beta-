@@ -79,6 +79,15 @@ function claim(index,key,command){
   const existing=own(index,key);
   if(existing&&(existing.partnerId!==command.partnerId||existing.operationId!==command.id))fail(409,'EVIDENCE_ALREADY_USED');
 }
+// A reservation cannot be released while a payment record might represent
+// money already transferred. Only independently verified matching evidence
+// can settle; ambiguous/multiple records stay on hold for reconciliation.
+export function payoutReview(state,partnerId,payoutId,payout){
+ const candidates=Object.entries(state.settlementEvidence||{}).filter(([,e])=>e?.partnerId===partnerId&&e.payoutId===payoutId&&!['failed','rejected'].includes(e.status));
+ const matching=candidates.filter(([key,e])=>validId(key)&&e.status==='verified'&&e.currency==='INR'&&e.amountPaise===payout.amount&&validId(payout.destinationId)&&e.destinationId===payout.destinationId&&validId(e.reference)&&!own(state.settlementClaims,e.reference.toUpperCase()));
+ const reserved=payout.status==='reserved';
+ return {canReject:reserved&&candidates.length===0,canSettle:reserved&&candidates.length===1&&matching.length===1&&!reviewRequired(state,partnerId),evidenceId:reserved&&candidates.length===1&&matching.length===1?matching[0][0]:null,reviewStatus:!reserved?'closed':candidates.length===0?'awaiting_evidence':candidates.length===1&&matching.length===1?'verified_evidence':'reconciliation_required'};
+}
 export function executeFinance(state,actor,input) {
   const c=parseCommand(input);
   const authorized=authorize(state,actor,c.partnerId,c.type);
@@ -102,6 +111,8 @@ export function executeFinance(state,actor,input) {
     if(!record(destination)||destination.status!=='verified'||destination.partnerId!==c.partnerId||!validId(destination.destinationId))fail(409,'PAYOUT_DESTINATION_NOT_VERIFIED');
     command={...command,payoutId:c.payoutId,amount:c.amount};
   }else if(c.type==='reject'){
+    const payout=own(current.payouts,c.payoutId);
+    if(payout?.status==='reserved'&&!payoutReview(state,c.partnerId,c.payoutId,payout).canReject)fail(409,'SETTLEMENT_RECONCILIATION_REQUIRED');
     command={...command,payoutId:c.payoutId};
   }else if(c.type==='credit'){
     const evidence=own(state.paymentEvidence,c.evidenceId);
@@ -156,6 +167,7 @@ export function executeFinance(state,actor,input) {
     const evidence=own(state.settlementEvidence,c.evidenceId);
     const payout=own(current.payouts,c.payoutId);
     if(!record(evidence)||evidence.status!=='verified'||evidence.currency!=='INR'||evidence.partnerId!==c.partnerId||evidence.payoutId!==c.payoutId||!record(payout)||evidence.amountPaise!==payout.amount||!validId(evidence.reference)||!validId(payout.destinationId)||evidence.destinationId!==payout.destinationId)fail(409,'SETTLEMENT_NOT_VERIFIED');
+    if(Object.entries(state.settlementEvidence||{}).filter(([,e])=>e?.partnerId===c.partnerId&&e.payoutId===c.payoutId&&!['failed','rejected'].includes(e.status)).length!==1)fail(409,'SETTLEMENT_RECONCILIATION_REQUIRED');
     // Canonical upper-case reference prevents case-based duplication across partners.
     const reference=evidence.reference.toUpperCase();
     claim(next.settlementClaims,reference,c);

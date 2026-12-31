@@ -46,3 +46,15 @@ test('resource publication and private verified referral attribution',()=>{
  assert.equal(businessView(s,p1,'rewards').policyConfigured,false);
  err(()=>businessCommand(s,owner,{...referral,id:'R2'},3),'REFERRAL_ALREADY_ATTRIBUTED');
 });
+
+test('payout evidence review is founder-only and hides bank references',()=>{
+ const s=root();s.ledgers.P1.payouts.OUT={amount:500,status:'reserved',destinationId:'D1'};
+ assert.equal(businessView(s,owner,'payouts').items[0].review.canReject,true);
+ s.settlementEvidence={S1:{partnerId:'P1',payoutId:'OUT',amountPaise:500,destinationId:'D1',currency:'INR',status:'verified',reference:'PRIVATE_REFERENCE'}};
+ const row=businessView(s,owner,'payouts').items[0];assert.equal(row.review.canSettle,true);assert.equal(row.review.evidenceId,'S1');assert.equal(row.review.canReject,false);assert.equal(JSON.stringify(row).includes('PRIVATE_REFERENCE'),false);
+ assert.equal(Object.hasOwn(businessView(s,p1,'payouts').items[0],'review'),false);
+ assert.equal(businessView(s,p2,'payouts').items.length,0);
+ s.settlementEvidence.S2={...s.settlementEvidence.S1,status:'pending'};
+ assert.equal(businessView(s,owner,'payouts').items[0].review.reviewStatus,'reconciliation_required');
+ assert.equal(businessView(s,owner,'payouts').items[0].review.canSettle,false);
+});

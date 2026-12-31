@@ -1,6 +1,6 @@
 // Private pilot business engine. Membership is checked in the same transaction as writes.
 import {createHash} from 'node:crypto';
-import {FinanceError,financeTotals,reviewRequired} from './finance.mjs';
+import {FinanceError,financeTotals,reviewRequired,payoutReview} from './finance.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:undefined;
 function id(x){if(typeof x!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(x)||['__proto__','constructor','prototype'].includes(x))fail(400,'INVALID_ID');return x}
@@ -114,7 +114,7 @@ export function businessView(state,actor,view,cursor){
  }
  if(view==='payouts'){
   const ledgers=Object.values(state.ledgers||{}).filter(l=>scope.founder||l.partnerId===scope.partnerId);
-  return paginate(ledgers.flatMap(l=>Object.entries(l.payouts||{}).map(([payoutId,p])=>({id:createHash('sha256').update(JSON.stringify([l.partnerId,payoutId])).digest('hex'),payoutId,partnerId:l.partnerId,amountPaise:p.amount,status:p.status,createdAt:p.createdAt||0}))),cursor);
+  return paginate(ledgers.flatMap(l=>Object.entries(l.payouts||{}).map(([payoutId,p])=>({id:createHash('sha256').update(JSON.stringify([l.partnerId,payoutId])).digest('hex'),payoutId,partnerId:l.partnerId,amountPaise:p.amount,status:p.status,createdAt:p.createdAt||0,...(scope.founder?{review:payoutReview(state,l.partnerId,payoutId,p)}:{})}))),cursor);
  }
  if(view==='resources')return paginate(Object.values(b.resources||{}).filter(r=>scope.founder||r.active),cursor);
  if(view==='rewards'){

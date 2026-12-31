@@ -306,7 +306,21 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
      if(f.reversed!==undefined)stat([['Reversed commission',money(f.reversed)],['Paid-out recovery shortfall',money(f.recoveryShortfall)],['Reservation shortfall',money(f.reservationShortfall)]]);
      if(f.reviewRequired)message('Payment reversal review pending. New financial actions are paused.');
     }
-    if(d)showList('payouts','Payouts',d,['Partner','Payout','Amount','Status'],x=>[x.partnerId,x.payoutId,money(x.amountPaise),label(x.status)]);
+    if(d)showList('payouts','Payouts',d,['Partner','Payout','Amount','Status',...(role==='founder'?['Evidence review','Action']:[])],x=>{
+     const row=[x.partnerId,x.payoutId,money(x.amountPaise),label(x.status)];
+     if(role!=='founder')return row;
+     const review=x.review||{},controls=node('div');
+     if(review.canSettle&&review.evidenceId){
+      const op=crypto.randomUUID();
+      controls.append(action('Record verified settlement',async()=>{if(confirm('Record this independently verified bank settlement? This does not transfer money.'))await api('finance',{body:{type:'settle',id:op,partnerId:x.partnerId,payoutId:x.payoutId,evidenceId:review.evidenceId}})}));
+     }
+     if(review.canReject){
+      const op=crypto.randomUUID();
+      controls.append(action('Reject and release reservation',async()=>{if(confirm('Reject this unpaid request and release its reservation? Confirm no money has been transferred.'))await api('finance',{body:{type:'reject',id:op,partnerId:x.partnerId,payoutId:x.payoutId}})}));
+     }
+     if(!controls.childElementCount)controls.append(node('span','','No authorized action'));
+     return [...row,review.reviewStatus?label(review.reviewStatus):'Unavailable',controls];
+    });
     if(key==='payouts'&&role==='partner'){
      const destination=await api('business',{view:'destination'});if(!still())return;
      const b=card('Request payout');if(f?.reviewRequired||f?.recoveryShortfall>0||f?.reservationShortfall>0){b.append(node('p','','New payout requests are unavailable pending commission reconciliation.'));return}if(!destination.verified){b.append(node('p','','A verified payout destination is required. Contact authorized support for verification.'));return}
