@@ -28,11 +28,11 @@ function binding(q){
  if(!txn(q?.txnid)||q.currency!=='INR'||!text(q.productinfo,100)||!text(q.firstname,60)||!text(q.email,254)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q.email)||!/^\d{10}$/.test(q.phone||''))fail('PAYU_BINDING_INVALID');
  return {txnid:q.txnid,amount:decimal(q.amountPaise),productinfo:q.productinfo,firstname:q.firstname,email:q.email,phone:q.phone,udf1:'digirise-test',udf2:'',udf3:'',udf4:'',udf5:''};
 }
-function callbackURL(origin){
- try{const u=new URL(origin);if(u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port||u.hostname==='digiriseindia.tech'||u.hostname.endsWith('.digiriseindia.tech')===false)fail('PAYU_CALLBACK_ORIGIN_INVALID');return origin+'/api/payu-callback'}catch{fail('PAYU_CALLBACK_ORIGIN_INVALID')}
+function callbackURL(origin,approved){
+ try{const u=new URL(origin);if(origin!==approved||u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port||!/(?:^|[.-])(?:staging|sandbox|test)(?:[.-]|$)/.test(u.hostname)||u.hostname==='digiriseindia.tech'||u.hostname==='www.digiriseindia.tech'||!u.hostname.endsWith('.digiriseindia.tech'))fail('PAYU_CALLBACK_ORIGIN_INVALID');return origin+'/api/payu-callback'}catch{fail('PAYU_CALLBACK_ORIGIN_INVALID')}
 }
 export function buildPayuTestForm(c,q,isolatedOrigin){
- const {key,salt}=config(c),b=binding(q),callback=callbackURL(isolatedOrigin);
+ const {key,salt}=config(c),b=binding(q),callback=callbackURL(isolatedOrigin,c.approvedOrigin);
  const signature=hash([key,b.txnid,b.amount,b.productinfo,b.firstname,b.email,b.udf1,b.udf2,b.udf3,b.udf4,b.udf5,'','','','','',salt]);
  return {action:PAYMENT_URL,method:'POST',fields:{key,...b,surl:callback,furl:callback,hash:signature}};
 }
@@ -61,6 +61,6 @@ export function verifiedPayuTestCapture(c,q,response){
  const{key}=config(c),b=binding(q),details=response?.transaction_details;
  if(response?.status!==1||!details||typeof details!=='object'||Array.isArray(details)||Object.keys(details).length!==1||!Object.hasOwn(details,b.txnid))fail('PAYU_CAPTURE_UNVERIFIED',409);
  const r=details[b.txnid];
- if(!r||r.txnid!==b.txnid||typeof r.mihpayid!=='string'||!/^\d{1,40}$/.test(r.mihpayid)||r.status!=='success'||r.unmappedstatus!=='captured'||r.productinfo!==b.productinfo||r.firstname!==b.firstname||r.udf1!==b.udf1||(r.key!==undefined&&!exact(r.key,key))||(r.email!==undefined&&r.email!==b.email)||(r.currency!==undefined&&r.currency!=='INR')||parseAmount(r.amt)!==q.amountPaise||parseAmount(r.transaction_amount)!==q.amountPaise||(r.additional_charges!==undefined&&parseAmount(r.additional_charges)!==0)||r.splitInfo)fail('PAYU_CAPTURE_UNVERIFIED',409);
+ if(!r||r.txnid!==b.txnid||typeof r.mihpayid!=='string'||!/^\d{1,40}$/.test(r.mihpayid)||r.status!=='success'||r.unmappedstatus!=='captured'||r.productinfo!==b.productinfo||r.firstname!==b.firstname||r.udf1!==b.udf1||(r.key!==undefined&&!exact(r.key,key))||(r.email!==undefined&&r.email!==b.email)||(r.currency!==undefined&&r.currency!=='INR')||parseAmount(r.amt)!==q.amountPaise||parseAmount(r.transaction_amount)!==q.amountPaise||(r.additional_charges!==undefined&&parseAmount(r.additional_charges)!==0)||(r.disc!==undefined&&parseAmount(r.disc)!==0)||(r.net_amount_debit!==undefined&&parseAmount(typeof r.net_amount_debit==='number'?String(r.net_amount_debit):r.net_amount_debit)!==q.amountPaise)||['offerAvailed','offer_key','splitInfo'].some(k=>r[k]!==undefined&&r[k]!==null&&r[k]!=='')||['udf2','udf3','udf4','udf5'].some(k=>r[k]!==undefined&&r[k]!=='') )fail('PAYU_CAPTURE_UNVERIFIED',409);
  return {provider:'payu_test',txnid:b.txnid,paymentId:r.mihpayid,currency:'INR',amountPaise:q.amountPaise,status:'captured'};
 }

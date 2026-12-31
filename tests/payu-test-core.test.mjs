@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,buildPayuTestVerifyRequest,verifiedPayuTestCapture} from '../server/payu-test-core.mjs';
-const c={mode:'test',key:'fixture_test_key',salt:'fixture_secret_never_use'};
+const c={mode:'test',key:'fixture_test_key',salt:'fixture_secret_never_use',approvedOrigin:'https://isolated-staging.digiriseindia.tech'};
 const q={txnid:'drp_0123456789abcdef0123',currency:'INR',amountPaise:2499900,productinfo:'DigiRise test quote',firstname:'Synthetic',email:'synthetic@example.invalid',phone:'9999999999'};
 const origin='https://isolated-staging.digiriseindia.tech';
 const h=s=>createHash('sha512').update(s).digest('hex');
@@ -12,7 +12,7 @@ const observation=extra=>({status:1,transaction_details:{[q.txnid]:{txnid:q.txni
 test('test-only fixed action, exact amount, namespace and documented SHA512 request',()=>{
  const r=form();assert.equal(r.action,'https://test.payu.in/_payment');assert.equal(r.fields.amount,'24999.00');assert.match(newPayuTestTransactionId(),/^drp_[a-f0-9]{20}$/);
  assert.equal(r.fields.hash,h(`${c.key}|${q.txnid}|24999.00|${q.productinfo}|${q.firstname}|${q.email}|digirise-test||||||||||${c.salt}`));
- assert.ok(!JSON.stringify(r).includes(c.salt));assert.throws(()=>buildPayuTestForm({...c,mode:'live'},q,origin));assert.throws(()=>buildPayuTestForm(c,q,'https://digiriseindia.tech'));
+ assert.ok(!JSON.stringify(r).includes(c.salt));assert.throws(()=>buildPayuTestForm({...c,mode:'live'},q,origin));assert.throws(()=>buildPayuTestForm(c,q,'https://digiriseindia.tech'));assert.throws(()=>buildPayuTestForm({...c,approvedOrigin:'https://www.digiriseindia.tech'},q,'https://www.digiriseindia.tech'));assert.throws(()=>buildPayuTestForm(c,q,'https://other-staging.digiriseindia.tech'));
 });
 test('invalid amount, malformed id, delimiter and unrelated host are rejected',()=>{
  for(const patch of [{amountPaise:0},{amountPaise:1.1},{amountPaise:Number.MAX_SAFE_INTEGER+1},{currency:'USD'},{txnid:'order_TEST'},{productinfo:'a|b'}])assert.throws(()=>buildPayuTestForm(c,{...q,...patch},origin));
@@ -28,6 +28,6 @@ test('verify command is test-only, signed correctly, never returns salt',()=>{
 });
 test('only exact captured provider observation produces isolated evidence',()=>{
  assert.deepEqual(verifiedPayuTestCapture(c,q,observation({})),{provider:'payu_test',txnid:q.txnid,paymentId:'123456789',currency:'INR',amountPaise:q.amountPaise,status:'captured'});
- for(const patch of [{status:'pending'},{unmappedstatus:'auth'},{txnid:'else'},{mihpayid:'order_TEST'},{amt:'24999.001'},{transaction_amount:'24998.00'},{additional_charges:'2.00'},{udf1:'finco'},{key:'foreign'},{currency:'USD'},{email:'foreign@example.invalid'}])assert.throws(()=>verifiedPayuTestCapture(c,q,observation(patch)));
- assert.throws(()=>verifiedPayuTestCapture(c,q,{status:1,transaction_details:{}}));
+ for(const patch of [{status:'pending'},{unmappedstatus:'auth'},{txnid:'else'},{mihpayid:'order_TEST'},{amt:'24999.001'},{transaction_amount:'24998.00'},{additional_charges:'2.00'},{udf1:'finco'},{key:'foreign'},{currency:'USD'},{email:'foreign@example.invalid'},{disc:'24998.00'},{net_amount_debit:'1.00'},{offerAvailed:'anything'},{udf2:'foreign'}])assert.throws(()=>verifiedPayuTestCapture(c,q,observation(patch)));
+ assert.throws(()=>verifiedPayuTestCapture(c,q,{status:1,transaction_details:{}}));assert.equal(verifiedPayuTestCapture(c,q,observation({net_amount_debit:24999,disc:'0.00'})).amountPaise,q.amountPaise);
 });

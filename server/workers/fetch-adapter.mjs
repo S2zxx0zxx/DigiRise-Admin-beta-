@@ -1,6 +1,6 @@
 // Staging transport only. Reuse the original handlers and their authorization,
 // isolated-Firebase policy, financial logic and raw webhook verification.
-const LIMITS=Object.freeze({business:4096,checkout:2048,finance:4096,'guest-payment':2048,guest:2048,identity:2048,'intake-projection':40960,provision:1024,quote:24576,'razorpay-webhook':65536});
+const LIMITS=Object.freeze({business:4096,checkout:2048,'payu-checkout':2048,'payu-callback':16384,finance:4096,'guest-payment':2048,guest:2048,identity:2048,'intake-projection':40960,provision:1024,quote:24576,'razorpay-webhook':65536});
 const security=Object.freeze({'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; sandbox"});
 function error(status,code){return new Response(JSON.stringify({error:code}),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8'}})}
 class TransportError extends Error{constructor(status,code){super(code);this.status=status;this.code=code}}

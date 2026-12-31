@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {reserveCheckout} from '../server/checkout-intent.mjs';
 import {payuTestCheckoutCandidate} from '../server/payu-test-checkout.mjs';
 const now=1700000000000,actor={role:'founder',uid:'F1',recent:true};
-const env={DR_OS_V3_PAYU_TEST_ENABLED:'1',DR_FIREBASE_PROJECT_ID:'demo-payu',DR_OS_V3_STAGING_PROJECT_ID:'demo-payu',DR_FIREBASE_DATABASE_URL:'https://demo-payu-default-rtdb.firebaseio.com',DR_FOUNDER_UID:'F1',DR_PAYU_TEST_MERCHANT_ID:'123',DR_PAYU_TEST_MERCHANT_KEY:'fixture_key',DR_PAYU_TEST_MERCHANT_SALT:'fixture_salt_only_not_real',DR_PAYU_TEST_CALLBACK_ORIGIN:'https://isolated-staging.digiriseindia.tech'};
+const env={DR_OS_V3_PAYU_TEST_ENABLED:'1',DR_FIREBASE_PROJECT_ID:'demo-payu',DR_OS_V3_STAGING_PROJECT_ID:'demo-payu',DR_FIREBASE_DATABASE_URL:'https://demo-payu-default-rtdb.firebaseio.com',DR_FOUNDER_UID:'F1',DR_PAYU_TEST_MERCHANT_ID:'123',DR_PAYU_TEST_MERCHANT_KEY:'fixture_key',DR_PAYU_TEST_MERCHANT_SALT:'fixture_salt_only_not_real',DR_PAYU_TEST_CALLBACK_ORIGIN:'https://isolated-staging.digiriseindia.tech',DR_PAYU_TEST_APPROVED_ORIGIN:'https://isolated-staging.digiriseindia.tech'};
 const q={id:'Q1',revision:1,status:'approved',customerId:'C1',leadReference:'lead_1',catalogVersion:'catalog1',contractVersion:'contract1',scopeVersion:'scope1',termsVersion:'terms1',attribution:'none',approvedBy:'F1',approvedAt:now-1000,expiresAt:now+3600000,currency:'INR',amountPaise:2499900,commissionBps:0,commissionRefundPolicy:'manual_review_v1',milestones:[{id:'Scope',label:'Scope approval'}]};
 const root=()=>({schemaVersion:1,enabled:true,migrationAccepted:true,checkoutEnabled:true,payuTestEnabled:true,business:{enabled:true,deals:{}},checkoutQuotes:{Q1:structuredClone(q)},ledgers:{historical:{amount:5}}});
 const txn='drp_0123456789abcdef0123',request={quoteId:'Q1',revision:1};
@@ -42,3 +42,32 @@ test('provider mismatch, network failure, quote mutation and legacy checkout blo
 });
 
 test('PayU attempt prevents legacy provider order takeover for this quote',async()=>{const f=fixture();await f.adapter.begin(actor,request);assert.throws(()=>reserveCheckout(f.state(),actor,request,'legacy_nonce',now),e=>e.code==='CHECKOUT_RECONCILIATION_REQUIRED')});
+
+import {payuTestHandler} from '../server/payu-test-http.mjs';
+import {verifyPayuTestRequest} from '../server/payu-test-provider.mjs';
+import {createPortalFetch} from '../server/workers/fetch-adapter.mjs';
+test('actual candidate HTTP/Worker transport: disabled, founder+scope, raw callback replay, malformed and unknown fail closed',async()=>{
+ let state=root(),calls=0,reads=0,initializations=0,queue=Promise.resolve();
+ const store={read:async()=>{reads++;return structuredClone(state)},verify:async token=>({uid:token==='founderJwt'?'F1':'P1',role:token==='founderJwt'?'founder':'partner',email_verified:true,auth_time:now/1000,firebase:{sign_in_provider:'password',sign_in_second_factor:'totp'}}),atomic:fn=>{const p=queue.then(()=>state=fn(state));queue=p.catch(()=>{});return p}};
+ const opts={env,getStore:async()=>{initializations++;return store},now:()=>now,makeTxn:()=>txn,verifyProvider:async req=>{calls++;return {status:1,transaction_details:{[txn]:{txnid:txn,mihpayid:'12345',status:'success',unmappedstatus:'captured',productinfo:'DigiRise sandbox quote',firstname:'Sandbox',udf1:'digirise-test',amt:'24999.00',transaction_amount:'24999.00'}}}}};
+ const base=env.DR_PAYU_TEST_CALLBACK_ORIGIN,handlers={'payu-checkout':payuTestHandler({...opts,kind:'checkout'}),'payu-callback':payuTestHandler({...opts,kind:'callback'})};
+ const f=createPortalFetch(handlers,{enabled:e=>e===env});
+ const post=(name,body,headers,origin=base)=>new Request(origin+'/api/'+name,{method:'POST',body,headers});
+ const headers={'content-type':'application/json',origin:base,authorization:'Bearer founderJwt'};
+ assert.equal((await f(post('payu-checkout',JSON.stringify(request),headers),{})).status,503);assert.equal(initializations,0);
+ assert.equal((await f(post('payu-checkout',JSON.stringify(request),headers,'https://www.digiriseindia.tech'),env)).status,403);assert.equal(initializations,0);
+ assert.equal((await f(post('payu-checkout',JSON.stringify(request),{...headers,authorization:'Bearer partnerJwt'}),env)).status,403);
+ const r=await f(post('payu-checkout',JSON.stringify(request),headers),env);assert.equal(r.status,201);const result=await r.json();assert.equal(result.form.fields.amount,'24999.00');assert.match(r.headers.get('cache-control'),/no-store/);
+ assert.equal((await f(post('payu-checkout',JSON.stringify(request),headers),env)).status,409);
+ const ch={'content-type':'application/x-www-form-urlencoded'},raw=callback(result.form);
+ assert.equal((await f(post('payu-callback',raw+'&txnid='+txn,ch),env)).status,400);assert.equal(calls,0);
+ assert.equal((await f(post('payu-callback',raw.replace(txn,'drp_aaaaaaaaaaaaaaaaaaaa'),ch),env)).status,409);assert.equal(calls,0);
+ const confirmed=await f(post('payu-callback',raw,ch),env);assert.equal(confirmed.status,200);assert.equal((await confirmed.json()).status,'captured_review_required');assert.equal(calls,1);
+ assert.equal((await f(post('payu-callback',raw,ch),env)).status,200);assert.equal(calls,1);assert.deepEqual(state.ledgers,root().ledgers);assert.equal(state.paymentEvidence,undefined);
+});
+test('bounded test provider adapter permits only fixed sandbox verify, non-JSON/oversize/unavailable rejected',async()=>{
+ const req={url:'https://test.payu.in/merchant/postservice?form=2',method:'POST',redirect:'error',body:new URLSearchParams({key:'fixture_key',command:'verify_payment',var1:txn,hash:'a'.repeat(128)}).toString()};let calls=0;
+ const fetcher=async(url,opts)=>{calls++;assert.equal(url,req.url);assert.equal(opts.redirect,'error');assert.equal(opts.method,'POST');assert.ok(opts.signal);return new Response('{"status":1}',{headers:{'content-type':'application/json'}})};
+ assert.deepEqual(await verifyPayuTestRequest(req,fetcher),{status:1});await assert.rejects(verifyPayuTestRequest({...req,url:'https://secure.payu.in/merchant/postservice'},fetcher));assert.equal(calls,1);
+ for(const response of [new Response('x'),new Response(' '.repeat(65537),{headers:{'content-type':'application/json'}}),new Response('{}',{status:500,headers:{'content-type':'application/json'}})])await assert.rejects(verifyPayuTestRequest(req,async()=>response));
+});

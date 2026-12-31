@@ -10,9 +10,9 @@ const exactId=x=>typeof x==='string'&&/^drp_[a-f0-9]{20}$/.test(x);
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const canonical=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canonical).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
 const size=s=>{if(Buffer.byteLength(JSON.stringify(s))>2_000_000)fail(503,'FINANCE_CAPACITY_REACHED')};
-function admission(env){
- if(env.DR_OS_V3_PAYU_TEST_ENABLED!=='1'||env.DR_OS_V3_RAZORPAY_ENABLED==='1'||env.DR_OS_V3_CHECKOUT_ENABLED==='1'||!isolatedDatabaseURL(env)||!env.DR_FOUNDER_UID||!/^[0-9]{1,20}$/.test(env.DR_PAYU_TEST_MERCHANT_ID||'')||typeof env.DR_PAYU_TEST_MERCHANT_KEY!=='string'||!env.DR_PAYU_TEST_MERCHANT_KEY||typeof env.DR_PAYU_TEST_MERCHANT_SALT!=='string'||env.DR_PAYU_TEST_MERCHANT_SALT.length<16||!env.DR_PAYU_TEST_CALLBACK_ORIGIN)fail(503,'PAYU_TEST_NOT_ENABLED');
- return {config:{mode:'test',key:env.DR_PAYU_TEST_MERCHANT_KEY,salt:env.DR_PAYU_TEST_MERCHANT_SALT},merchant:env.DR_PAYU_TEST_MERCHANT_ID,keyDigest:digest(env.DR_PAYU_TEST_MERCHANT_KEY),origin:env.DR_PAYU_TEST_CALLBACK_ORIGIN,project:env.DR_FIREBASE_PROJECT_ID,founder:env.DR_FOUNDER_UID};
+export function payuTestAdmission(env){
+ if(env.DR_OS_V3_PAYU_TEST_ENABLED!=='1'||env.DR_OS_V3_RAZORPAY_ENABLED==='1'||env.DR_OS_V3_CHECKOUT_ENABLED==='1'||!isolatedDatabaseURL(env)||!env.DR_FOUNDER_UID||!/^[0-9]{1,20}$/.test(env.DR_PAYU_TEST_MERCHANT_ID||'')||typeof env.DR_PAYU_TEST_MERCHANT_KEY!=='string'||!env.DR_PAYU_TEST_MERCHANT_KEY||typeof env.DR_PAYU_TEST_MERCHANT_SALT!=='string'||env.DR_PAYU_TEST_MERCHANT_SALT.length<16||!env.DR_PAYU_TEST_CALLBACK_ORIGIN||env.DR_PAYU_TEST_CALLBACK_ORIGIN!==env.DR_PAYU_TEST_APPROVED_ORIGIN)fail(503,'PAYU_TEST_NOT_ENABLED');
+ return {config:{mode:'test',key:env.DR_PAYU_TEST_MERCHANT_KEY,salt:env.DR_PAYU_TEST_MERCHANT_SALT,approvedOrigin:env.DR_PAYU_TEST_APPROVED_ORIGIN},merchant:env.DR_PAYU_TEST_MERCHANT_ID,keyDigest:digest(env.DR_PAYU_TEST_MERCHANT_KEY),origin:env.DR_PAYU_TEST_CALLBACK_ORIGIN,project:env.DR_FIREBASE_PROJECT_ID,founder:env.DR_FOUNDER_UID};
 }
 function ready(state){if(state?.payuTestEnabled!==true)fail(503,'PAYU_TEST_NOT_READY');size(state)}
 function lookup(state,txn){const a=own(state.payuTestAttempts,txn);if(!a||a.txnid!==txn)fail(409,'PAYU_ATTEMPT_UNKNOWN');return a}
@@ -51,7 +51,7 @@ function capture(state,txn,c,now,evidence){
 export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now,makeTxn=newPayuTestTransactionId,makeNonce=()=>randomBytes(24).toString('hex')}){
  return {
   async begin(actor,input){
-   const c=admission(env);requireFounder(actor);if(actor.uid!==c.founder)fail(403,'ROLE_FORBIDDEN');
+   const c=payuTestAdmission(env);requireFounder(actor);if(actor.uid!==c.founder)fail(403,'ROLE_FORBIDDEN');
    const txn=makeTxn(),nonce=makeNonce();
    // Validate candidate origin/credentials before reserving. No outgoing request.
    buildPayuTestForm(c.config,{...binding({txnid:txn,quote:{amountPaise:100}})},c.origin);
@@ -61,9 +61,10 @@ export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now
    return {status:'sandbox_form_ready',txnid:txn,form:buildPayuTestForm(c.config,binding(a),c.origin)};
   },
   async reconcile(txn,raw){
-   const c=admission(env);if(!exactId(txn))fail(400,'PAYU_ATTEMPT_INVALID');
+   const c=payuTestAdmission(env);if(!exactId(txn))fail(400,'PAYU_ATTEMPT_INVALID');
    const a=validateAttempt(await store.read(),txn,c,now()),b=binding(a);
    validatePayuTestCallback(c.config,b,raw);
+   if(a.status==='captured_review_required')return {status:a.status,txnid:txn};
    // Authentication of callback alone is insufficient; never trust callback amount/status.
    const request=buildPayuTestVerifyRequest(c.config,b);
    const response=await verifyProvider(request);
