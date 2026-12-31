@@ -56,7 +56,7 @@ function quotesFor(state,ref){
  return all.sort((a,b)=>b.revision-a.revision);
 }
 function financiallyLocked(state,ref){
- return Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===ref)||Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===ref);
+ return Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===ref)||Object.values(state.payuTestAttempts||{}).some(a=>a.quote?.leadReference===ref)||Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===ref);
 }
 function policyValid(state,p,d,actor,selectionDigest,now,expiresAt=now){
  return p&&validId(p.id)&&p.status==='approved'&&p.partnerId===d.partnerId&&p.leadReference===d.canonicalLead.reference&&p.catalogVersion===CATALOG_VERSION&&p.catalogSha256===CATALOG_SHA&&

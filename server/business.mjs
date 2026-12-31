@@ -114,7 +114,7 @@ function dealView(d,scope,state){
 function assignmentFinanciallyLocked(state,d){
  const linked=x=>x?.dealId===d.id||x?.leadReference===d.canonicalLead.reference;
  return Object.values(state.checkoutQuotes||{}).some(linked)||Object.values(state.checkoutOrders||{}).some(linked)||
-  Object.values(state.checkoutAttempts||{}).some(x=>linked(x.quote))||Object.values(state.paymentEvidence||{}).some(linked);
+  Object.values(state.checkoutAttempts||{}).some(x=>linked(x.quote))||Object.values(state.payuTestAttempts||{}).some(x=>linked(x.quote))||Object.values(state.paymentEvidence||{}).some(linked);
 }
 function workspacePreferences(b,actor){
  const p=own(b.workspaceProfiles,actor.uid),s=b.workspaceSettings;

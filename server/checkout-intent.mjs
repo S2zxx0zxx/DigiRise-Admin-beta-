@@ -53,6 +53,7 @@ export function reserveCheckout(state,actor,input,nonce,now){
  // provider evidence. Duplicate requests never reissue the external POST.
  const q=validateApprovedQuote(state,request.quoteId,request.revision,now,{allowExpired:!!existing});
  if(q.approvedBy!==actor.uid)fail(409,'QUOTE_APPROVAL_REVIEW_REQUIRED');
+ if(Object.values(state.payuTestAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))fail(409,'CHECKOUT_RECONCILIATION_REQUIRED');
  const snapshot=quoteSnapshot(q);
  if(existing){
   if(existing.quoteFingerprint!==digest(JSON.stringify(snapshot)))fail(409,'QUOTE_CHANGED_REVIEW_REQUIRED');
