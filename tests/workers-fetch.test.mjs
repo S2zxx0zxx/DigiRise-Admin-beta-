@@ -5,7 +5,7 @@ import {createPortalFetch} from '../server/workers/fetch-adapter.mjs';
 import {razorpayHandler} from '../server/razorpay-http.mjs';
 import worker from '../server/workers/entry.mjs';
 const BASE='https://portal-staging.example.invalid';
-const names=['business','checkout','finance','guest-payment','guest','identity','intake-projection','payu-checkout','payu-callback','payu-handoff','provision','quote','razorpay-webhook'];
+const names=['business','checkout','finance','guest-payment','guest','identity','intake-projection','payu-checkout','payu-callback','payu-handoff','payu-return','provision','quote','razorpay-webhook'];
 const enabled={DR_WORKERS_CANDIDATE_ENABLED:'1'};
 const req=(path,init)=>new Request(BASE+path,init);
 const post=(path,body,headers={})=>req(path,{method:'POST',body,headers:{'content-type':'application/json',...headers}});

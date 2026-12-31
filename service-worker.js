@@ -1,4 +1,4 @@
-const CACHE='digirise-v8-workspace-payu-handoff-v1';
+const CACHE='digirise-v8-workspace-payu-handoff-recovery-v2';
 const scope=new URL(self.registration.scope);
 const paths=['css/shared.css','css/foundation.css','css/index.css','css/partner.css','css/admin.css','css/enhancements.css','css/digirise-nextgen.css','css/nexto-premium.css','css/workspace.css','css/identity.css','css/secure-workspace.css','js/theme-init.js','js/workspace.js','js/identity.mjs','js/secure-workspace.mjs','js/identity-pwa.mjs','favicon.svg','icons/maskable.svg','icons/app-192.png','icons/app-512.png','manifest.json','manifest-v3.json','offline.html'];
 const allowed=new Set(paths.map(p=>new URL(p,scope).href));

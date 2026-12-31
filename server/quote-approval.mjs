@@ -1,3 +1,4 @@
+import {recoverableHandoffGeneration} from './payu-test-checkout.mjs';
 // An owner-reviewed, staging-only quote producer. No payment/provider calls.
 import {FinanceError} from './finance.mjs';
 import {requireFounder,checkoutAttempt} from './checkout-intent.mjs';
@@ -69,6 +70,10 @@ function checkoutSummary(state,q,actor,now,payuPreview=false,payuHandoff=false,p
  const attempt=checkoutAttempt(state,q.id),order=attempt?.orderId?own(state.checkoutOrders,attempt.orderId):null;
  const eligible=q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&q.expiresAt>now&&validCommercialSnapshot(q);
  const payu=Object.values(state.payuTestAttempts||{}).filter(a=>a.quote?.leadReference===q.leadReference);
+ if(payu.length===1&&!attempt&&payuHandoff&&state.payuTestHandoffEnabled===true){
+  const a=payu[0],generation=recoverableHandoffGeneration(a);
+  if(generation!==null&&a.quote?.id===q.id&&a.quote.revision===q.revision&&q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&validCommercialSnapshot(q))return {status:'payu_test_handoff_unoffered',canCreate:false,canRecover:false,payuHandoffGeneration:generation,canReissueHandoff:eligible&&generation<8,canRevokeHandoff:a.handoff.revoked!==true};
+ }
  if(payu.length)return {status:payu.length===1&&!attempt?(payu[0].status==='captured_review_required'?'payu_test_captured_review_required':payu[0].status==='noncapture_review_required'?'payu_test_noncapture_review_required':'payu_test_review_required'):'payu_test_conflict_review_required',canCreate:false,canRecover:false};
  if(payuPreview&&state.payuTestEnabled===true&&!attempt&&!order&&!Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===q.leadReference)&&!Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))return {status:'not_started',canCreate:false,canRecover:false,...(eligible?{payuPreview:true,...(payuHandoff&&state.payuTestHandoffEnabled===true?{payuHandoff:true}:{})}:{})};
  if(payuSelected&&!attempt&&!order)return {status:'payu_test_not_enabled',canCreate:false,canRecover:false};

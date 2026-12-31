@@ -18,7 +18,7 @@ export function validSandboxView(v){return exact(v,['testMode','transactionRefer
 export function validSandboxForm(v,prior,origin){
  if(!validSandboxOrigin(origin)||!validSandboxView(prior)||prior.status!=='sandbox_ready'||!exact(v,['testMode','transactionReference','amountPaise','currency','status','expiresInSeconds','form'])||v.testMode!==true||v.status!=='sandbox_form_ready'||v.transactionReference!==prior.transactionReference||v.amountPaise!==prior.amountPaise||v.currency!=='INR'||!Number.isSafeInteger(v.expiresInSeconds)||v.expiresInSeconds<1||v.expiresInSeconds>180||!exact(v.form,['action','method','fields'])||v.form.action!=='https://test.payu.in/_payment'||v.form.method!=='POST')return false;
  const f=v.form.fields;
- return exact(f,keys)&&keys.every(k=>typeof f[k]==='string'&&f[k].length<=256&&!/[|\u0000-\u001f\u007f]/.test(f[k]))&&f.key.length>0&&f.txnid===v.transactionReference&&f.amount===amountString(v.amountPaise)&&f.productinfo==='DigiRise sandbox quote'&&f.firstname==='Sandbox'&&f.email==='sandbox@example.invalid'&&f.phone==='9999999999'&&f.udf1==='digirise-test'&&['udf2','udf3','udf4','udf5'].every(k=>f[k]==='')&&f.surl===origin+'/api/payu-callback'&&f.furl===f.surl&&/^[a-f0-9]{128}$/.test(f.hash);
+ return exact(f,keys)&&keys.every(k=>typeof f[k]==='string'&&f[k].length<=256&&!/[|\u0000-\u001f\u007f]/.test(f[k]))&&f.key.length>0&&f.txnid===v.transactionReference&&f.amount===amountString(v.amountPaise)&&f.productinfo==='DigiRise sandbox quote'&&f.firstname==='Sandbox'&&f.email==='sandbox@example.invalid'&&f.phone==='9999999999'&&f.udf1==='digirise-test'&&['udf2','udf3','udf4','udf5'].every(k=>f[k]==='')&&f.surl===origin+'/api/payu-return'&&f.furl===f.surl&&/^[a-f0-9]{128}$/.test(f.hash);
 }
 export function sandboxForm(document,v,prior,origin,now=Date.now){
  if(!validSandboxForm(v,prior,origin))throw Error('Invalid sandbox form');
@@ -60,4 +60,7 @@ export function mountSandboxHandoff({document,location,history,fetcher=fetch}){
  }
  return start().catch(fail);
 }
-if(typeof document!=='undefined'&&document.getElementById('payu-status'))mountSandboxHandoff({document,location,history});
+if(typeof document!=='undefined'&&document.getElementById('payu-status')){
+ if(window.top!==window.self)document.getElementById('payu-status').textContent='Private sandbox is unavailable inside a frame.';
+ else mountSandboxHandoff({document,location,history});
+}

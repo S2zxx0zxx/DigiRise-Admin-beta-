@@ -50,7 +50,7 @@ test('actual candidate HTTP/Worker transport: disabled, founder+scope, raw callb
  let state=root(),calls=0,reads=0,initializations=0,queue=Promise.resolve();
  const store={read:async()=>{reads++;return structuredClone(state)},verify:async token=>({uid:token==='founderJwt'?'F1':'P1',role:token==='founderJwt'?'founder':'partner',email_verified:true,auth_time:now/1000,firebase:{sign_in_provider:'password',sign_in_second_factor:'totp'}}),atomic:fn=>{const p=queue.then(()=>state=fn(state));queue=p.catch(()=>{});return p}};
  const opts={env,getStore:async()=>{initializations++;return store},now:()=>now,makeTxn:()=>txn,verifyProvider:async req=>{calls++;return {status:1,transaction_details:{[txn]:{txnid:txn,mihpayid:'12345',status:'success',unmappedstatus:'captured',productinfo:'DigiRise sandbox quote',firstname:'Sandbox',udf1:'digirise-test',amt:'24999.00',transaction_amount:'24999.00'}}}}};
- const base=env.DR_PAYU_TEST_CALLBACK_ORIGIN,handlers={'payu-checkout':payuTestHandler({...opts,kind:'checkout'}),'payu-callback':payuTestHandler({...opts,kind:'callback'})};
+ const base=env.DR_PAYU_TEST_CALLBACK_ORIGIN,handlers={'payu-checkout':payuTestHandler({...opts,kind:'checkout'}),'payu-callback':payuTestHandler({...opts,kind:'callback'}),'payu-return':payuTestHandler({...opts,kind:'return'})};
  const f=createPortalFetch(handlers,{enabled:e=>e===env});
  const post=(name,body,headers,origin=base)=>new Request(origin+'/api/'+name,{method:'POST',body,headers});
  const headers={'content-type':'application/json',origin:base,authorization:'Bearer founderJwt'};
@@ -60,6 +60,8 @@ test('actual candidate HTTP/Worker transport: disabled, founder+scope, raw callb
  const r=await f(post('payu-checkout',JSON.stringify(request),headers),env);assert.equal(r.status,201);const result=await r.json();assert.equal(result.form.fields.amount,'24999.00');assert.match(r.headers.get('cache-control'),/no-store/);
  assert.equal((await f(post('payu-checkout',JSON.stringify(request),headers),env)).status,409);
  const ch={'content-type':'application/x-www-form-urlencoded'},raw=callback(result.form);
+ // A direct Founder API form is not the private handoff browser flow.
+ assert.equal((await f(post('payu-return',raw,ch),env)).status,409);assert.equal(calls,0);
  assert.equal((await f(post('payu-callback',raw+'&txnid='+txn,ch),env)).status,400);assert.equal(calls,0);
  const before=initializations,readBefore=reads;assert.equal((await f(post('payu-callback',raw.replace(txn,'drp_aaaaaaaaaaaaaaaaaaaa'),ch),env)).status,401);assert.equal(initializations,before);assert.equal(reads,readBefore);assert.equal(calls,0);
  const unknown=callback({...result.form,fields:{...result.form.fields,txnid:'drp_aaaaaaaaaaaaaaaaaaaa'}});assert.equal((await f(post('payu-callback',unknown,ch),env)).status,409);assert.equal(calls,0);

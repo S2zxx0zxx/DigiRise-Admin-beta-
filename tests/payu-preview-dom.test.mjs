@@ -38,3 +38,18 @@ test('separately admitted private synthetic handoff uses one explicit Founder co
   assert.match(text(other),/do not issue a replacement/);
  }finally{globalThis.document=prior;globalThis.confirm=previousConfirm;globalThis.location=previousLocation}
 });
+
+test('only explicitly unoffered handoff status presents same-attempt access recovery controls',async()=>{
+ const prior=globalThis.document,previousConfirm=globalThis.confirm,previousLocation=globalThis.location;
+ globalThis.document={createElement:fakeNode};globalThis.confirm=()=>true;globalThis.location={origin:'https://isolated-staging.digiriseindia.tech'};
+ try{
+  let revokes=0,rotations=0;const token='a'.repeat(43)+'.'+'b'.repeat(43),url=globalThis.location.origin+'/payu-test-handoff.html#'+token;
+  const checkout={status:'payu_test_handoff_unoffered',payuHandoffGeneration:2,canReissueHandoff:true,canRevokeHandoff:true};
+  const actions={reissue:async()=>{rotations++;return {status:'sandbox_handoff_created',url,expiresInSeconds:900}},revoke:async()=>{revokes++;return {status:'sandbox_handoff_revoked'}}};
+  const n=renderPayuTestCheckout('founder',checkout,quote,actions),rotate=all(n).find(x=>x.textContent==='Reissue same unused PayU sandbox handoff'),revoke=all(n).find(x=>x.textContent==='Revoke unused PayU sandbox handoff');
+  await rotate.onclick();await revoke.onclick();assert.equal(rotations,1);assert.equal(revokes,0);assert.equal(revoke.disabled,true);
+  const n2=renderPayuTestCheckout('founder',checkout,quote,actions);await all(n2).find(x=>x.textContent==='Revoke unused PayU sandbox handoff').onclick();assert.equal(revokes,1);assert.match(text(n2),/Same quote and attempt remain locked/);
+  const locked=renderPayuTestCheckout('founder',{...checkout,status:'payu_test_review_required'},quote,actions);assert.ok(all(locked).every(x=>x.tag!=='button'));
+  assert.equal(renderPayuTestCheckout('partner',checkout,quote,actions),null);
+ }finally{globalThis.document=prior;globalThis.confirm=previousConfirm;globalThis.location=previousLocation}
+});

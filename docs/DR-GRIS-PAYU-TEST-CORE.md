@@ -112,3 +112,53 @@ execution is not claimed.
    in source, a browser, logs or CI. Test callbacks, unknown/duplicate/failed/
    cancellation/reversal cases and actual reconciliation before customer-facing
    live activation. No live link, send or payment was created in this work.
+
+## Unoffered handoff recovery and verified browser return
+Founder issuance requires recent authenticated Founder approval. **Consuming
+the short-lived grant is bearer access, not another Founder authentication**;
+never share the grant with a customer or another person. An unoffered attempt
+may be reissued or revoked by the same recent Founder with an exact generation
+CAS. This invalidates every prior grant/session, retains one immutable
+transaction/quote and bounded append-only recovery audit (eight changes
+maximum, no deletion; the last change is reserved for revocation so an
+active grant can never be stranded by the cap), and preserves cross-provider locks. No new order or
+quote can be created. Reissue requires unexpired approved terms. Revocation
+may disable an expired unused grant but does not unlock the quote. An offered
+or ambiguous/malformed form marker, any observation, or captured/noncapture
+review prohibits reuse, rotation, and automatic retry. Concurrent preparation
+and recovery have a single atomic winner.
+
+The handoff form's `surl` and `furl` now point only to the exact dedicated
+staging `/api/payu-return` browser POST endpoint. The original
+`/api/payu-callback` remains the JSON verification ingress. Both validate
+bounded raw signed fields and independently verify exact provider evidence
+before committing review; shared per-isolate callback admission rejects
+parallel duplicate txn work. The browser return then serves a fixed private
+no-store HTTP 200 HTML review notice, with no transaction ID, amount, hash,
+token, secret, payment-success claim or redirect. No Strict cookie is needed
+for this cross-site POST. The notice is **not** a receipt. Provider browser
+return delivery, S2S webhook delivery and independent reconciliation remain
+actual staging acceptance gates. Official PayU sources distinguish browser
+POST from server webhook and prohibit relying on the redirect alone:
+https://docs.payu.in/docs/payu-hosted-checkout-workflow and
+https://docs.payu.in/docs/payu-hosted-checkout-faqs .
+
+### Static response-header admission (must be independently observed)
+The repository's exact Vercel candidate `/payu-test-handoff.html` header
+configuration includes `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
+private `no-store`, `nosniff` and the test-only form target. The static HTML
+meta tag **cannot enforce** frame-ancestors. A same-frame JS check is only
+defense in depth. The current Cloudflare candidate Worker is API-only; the
+actual static serving path and response headers on a dedicated Cloudflare
+staging hostname are not verified. Do **not** assume the Vercel config applies
+there or infer support from meta. Before enabling handoff, independently GET
+the exact approved staging URL for `/payu-test-handoff.html` without following
+redirects and attest the real response is 200 with no-store, frame-ancestors
+none, X-Frame-Options DENY, nosniff, no-referrer and a CSP restricted to
+`https://test.payu.in/_payment` for form submissions. Only then set
+`DR_PAYU_TEST_HANDOFF_HEADERS_VERIFIED_ORIGIN` to that exact observed origin.
+Absent or mismatched attestation disables handoff at both quote and API
+admission. This is a manual runtime acceptance gate, not proof supplied by
+source or synthetic tests, and must be repeated with any hosting change.
+No static deployment, actual external header check, PayU payment or real
+customer portal was performed.

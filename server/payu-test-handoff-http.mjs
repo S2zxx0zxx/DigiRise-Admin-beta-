@@ -44,7 +44,7 @@ export function payuTestHandoffHandler({env=process.env,getStore,now=Date.now,ma
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers?.['content-type']||''))fail(415,'JSON_REQUIRED');
    const b=await input(req);
    let grant,sessionHash,bearer,rawSession;
-   if(exact(b,['action','quoteId','revision'])&&b.action==='issue'){
+   if((exact(b,['action','quoteId','revision'])&&b.action==='issue')||(exact(b,['action','quoteId','revision','expectedGeneration'])&&['reissue','revoke'].includes(b.action))){
     bearer=req.headers?.authorization;if(typeof bearer!=='string'||bearer.length>8192||!/^Bearer [A-Za-z0-9._-]+$/.test(bearer))fail(401,'AUTH_REQUIRED');
    }else if(exact(b,['action','token'])&&b.action==='exchange'){grant=tokenHash(c,'grant',b.token);rawSession=make(c,'session');sessionHash=tokenHash(c,'session',rawSession)}
    else if(exact(b,['action'])&&['status','prepare','logout'].includes(b.action))sessionHash=session(c,req);
@@ -56,7 +56,9 @@ export function payuTestHandoffHandler({env=process.env,getStore,now=Date.now,ma
    if(bearer){
     let verified;try{verified=await store.verify(bearer.slice(7))}catch{fail(401,'AUTH_REQUIRED')}
     const actor=principal(verified,c.founder,now());requireFounder(actor);
-    const raw=make(c,'grant'),v=await api.issueHandoff(actor,{quoteId:b.quoteId,revision:b.revision},tokenHash(c,'grant',raw));
+    const input={quoteId:b.quoteId,revision:b.revision,...(b.action!=='issue'?{expectedGeneration:b.expectedGeneration}:{})};
+    if(b.action==='revoke')return reply(200,await api.revokeHandoff(actor,input));
+    const raw=make(c,'grant'),hash=tokenHash(c,'grant',raw),v=b.action==='reissue'?await api.reissueHandoff(actor,input,hash):await api.issueHandoff(actor,input,hash);
     return reply(201,{...v,url:c.origin+'/payu-test-handoff.html#'+raw});
    }
    if(grant){const v=await api.exchangeHandoff(grant,sessionHash);res.setHeader('Set-Cookie',cookie(rawSession,v.expiresInSeconds));return reply(200,{status:v.status})}

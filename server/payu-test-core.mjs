@@ -28,11 +28,11 @@ function binding(q){
  if(!txn(q?.txnid)||q.currency!=='INR'||!text(q.productinfo,100)||!text(q.firstname,60)||!text(q.email,254)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q.email)||!/^\d{10}$/.test(q.phone||''))fail('PAYU_BINDING_INVALID');
  return {txnid:q.txnid,amount:decimal(q.amountPaise),productinfo:q.productinfo,firstname:q.firstname,email:q.email,phone:q.phone,udf1:'digirise-test',udf2:'',udf3:'',udf4:'',udf5:''};
 }
-function callbackURL(origin,approved){
- try{const u=new URL(origin);if(origin!==approved||u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port||!/(?:^|[.-])(?:staging|sandbox|test)(?:[.-]|$)/.test(u.hostname)||u.hostname==='digiriseindia.tech'||u.hostname==='www.digiriseindia.tech'||!u.hostname.endsWith('.digiriseindia.tech'))fail('PAYU_CALLBACK_ORIGIN_INVALID');return origin+'/api/payu-callback'}catch{fail('PAYU_CALLBACK_ORIGIN_INVALID')}
+function callbackURL(origin,approved,browserReturn=false){
+ try{const u=new URL(origin);if(origin!==approved||u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port||!/(?:^|[.-])(?:staging|sandbox|test)(?:[.-]|$)/.test(u.hostname)||u.hostname==='digiriseindia.tech'||u.hostname==='www.digiriseindia.tech'||!u.hostname.endsWith('.digiriseindia.tech'))fail('PAYU_CALLBACK_ORIGIN_INVALID');return origin+(browserReturn===true?'/api/payu-return':'/api/payu-callback')}catch{fail('PAYU_CALLBACK_ORIGIN_INVALID')}
 }
-export function buildPayuTestForm(c,q,isolatedOrigin){
- const {key,salt}=config(c),b=binding(q),callback=callbackURL(isolatedOrigin,c.approvedOrigin);
+export function buildPayuTestForm(c,q,isolatedOrigin,{browserReturn=false}={}){
+ const {key,salt}=config(c),b=binding(q),callback=callbackURL(isolatedOrigin,c.approvedOrigin,browserReturn);
  const signature=hash([key,b.txnid,b.amount,b.productinfo,b.firstname,b.email,b.udf1,b.udf2,b.udf3,b.udf4,b.udf5,'','','','','',salt]);
  return {action:PAYMENT_URL,method:'POST',fields:{key,...b,surl:callback,furl:callback,hash:signature}};
 }
