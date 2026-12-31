@@ -80,7 +80,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
   for(const h of heads)tr.append(node('th','',h));thead.append(tr);t.append(thead);
   const tbody=node('tbody');for(const row of rows){const tr=node('tr');for(const value of row){const td=node('td');if(value instanceof Node)td.append(value);else td.textContent=String(value??'—');tr.append(td)}tbody.append(tr)}t.append(tbody);scroll.append(t);box.append(scroll);
  }
- function action(title,fn){const b=node('button','',title);b.onclick=async()=>{b.disabled=true;try{await fn();await navigate(active)}catch(e){message(e.status===403?'Recent authorized sign-in required.':'Request failed. Retry the same unchanged action.')}finally{b.disabled=false}};return b}
+ function action(title,fn){const b=node('button','',title);b.onclick=async()=>{b.disabled=true;try{await fn();await navigate(active)}catch(e){message(e.status===429?'Workspace busy. Retry the same unchanged action in a few seconds.':e.status===403?'Recent authorized sign-in required.':'Request failed. Retry the same unchanged action.')}finally{b.disabled=false}};return b}
  function field(form,title,type='text',options){
   const l=node('label','',title),input=node(options?'select':'input');if(options){for(const [value,name] of options){const o=node('option','',name);o.value=value;input.append(o)}}else input.type=type;
   input.required=true;l.append(input);form.append(l);return input;
@@ -90,7 +90,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
   let operationId,previous;
   form.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;
    try{const data=fn();const fingerprint=JSON.stringify(data);if(previous!==fingerprint){previous=fingerprint;operationId=crypto.randomUUID()}await api('business',{body:{...data,id:operationId}});await navigate(active)}
-   catch(error){message(error.message?.startsWith('Use a positive')?error.message:'Request not completed. Verify details and retry.')}
+   catch(error){message(error.status===429?'Workspace busy. Retry in a few seconds.':error.message?.startsWith('Use a positive')?error.message:'Request not completed. Verify details and retry.')}
    finally{b.disabled=false}
   };
  }
@@ -458,7 +458,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     security.append(node('p','','Lost authenticator access requires verified recovery through authorized support. No MFA bypass.'));
     if(d.settings.supportEmail)security.append(node('p','','Internal support: '+d.settings.supportEmail));
    }
-  }catch(e){if(still()){heading(current.textContent);message(e.status===401?'Session expired. Sign out and sign in again.':'This data service is not available. No placeholder values are displayed.')}}
+  }catch(e){if(still()){heading(current.textContent);message(e.status===429?'Workspace busy. Select this section again in a few seconds.':e.status===401?'Session expired. Sign out and sign in again.':'This data service is not available. No placeholder values are displayed.')}}
  }
  await navigate('overview');return true;
 }

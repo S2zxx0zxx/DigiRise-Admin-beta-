@@ -125,8 +125,8 @@ export function businessView(state,actor,view,cursor){
  const scope=access(state,actor),b=state.business;
  if(cursor)id(cursor);
  if(view==='profile')return workspacePreferences(b,actor);
- const deals=Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId));
  if(view==='catalog')return paginate(Object.values(b.services||{}).filter(s=>scope.founder||s.active),cursor);
+ const deals=['deals','clients','overview'].includes(view)?Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId)):[];
  if(view==='deals'){const page=paginate(deals,cursor);return {...page,items:page.items.map(d=>({...dealView(d,scope,state),...(!scope.founder&&workingDeal(d)?{followup:ownFollowup(b,d,scope.partnerId),canSetFollowup:true}:{})}))}}
  if(view==='clients'){
   const grouped=new Map();
@@ -142,8 +142,8 @@ export function businessView(state,actor,view,cursor){
  if(view==='inbox'){if(scope.founder)fail(403,'ROLE_FORBIDDEN');return paginate(Object.values(b.notifications||{}).filter(n=>n.partnerId===scope.partnerId&&(!n.canonicalLeadAssignment||explicitlyAssigned(own(b.deals,n.dealId)||{},scope.partnerId))),cursor)}
  if(view==='partners'){
   if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
-  const members=Object.values(state.members||{});
-  return paginate(members.map(m=>({id:m.partnerId,active:m.active===true,accessRevision:m.accessRevision??0,accessState:m.active===true?'active':m.suspended===true?'suspended':'inactive',canChangeAccess:members.filter(x=>x.partnerId===m.partnerId).length===1&&(m.active===true||m.suspended===true)&&own(state.ledgers,m.partnerId)?.partnerId===m.partnerId,createdAt:0})),cursor);
+  const members=Object.values(state.members||{}),counts=new Map();for(const m of members)counts.set(m.partnerId,(counts.get(m.partnerId)||0)+1);
+  return paginate(members.map(m=>({id:m.partnerId,active:m.active===true,accessRevision:m.accessRevision??0,accessState:m.active===true?'active':m.suspended===true?'suspended':'inactive',canChangeAccess:counts.get(m.partnerId)===1&&(m.active===true||m.suspended===true)&&own(state.ledgers,m.partnerId)?.partnerId===m.partnerId,createdAt:0})),cursor);
  }
  if(view==='payments'){
   if(!scope.founder)fail(403,'ROLE_FORBIDDEN');
@@ -162,14 +162,18 @@ export function businessView(state,actor,view,cursor){
  if(view==='rewards'){
   const activePartners=scope.founder?Object.values(state.members||{}).filter(m=>m.active).map(m=>m.partnerId):[scope.partnerId];
   const tiers=Array.isArray(b.rewardPolicy?.tiers)?b.rewardPolicy.tiers.filter(t=>typeof t.name==='string'&&Number.isSafeInteger(t.minDeals)&&t.minDeals>=0&&Number.isSafeInteger(t.bonusPaise)&&t.bonusPaise>=0).sort((a,b)=>a.minDeals-b.minDeals):[];
-  return {policyConfigured:tiers.length>0,tiers,partners:activePartners.map(partnerId=>{
-   const verified=new Set();
-   for(const e of Object.values(state.paymentEvidence||{})){
-    const d=own(b.deals,e.dealId),claim=own(state.paymentClaims,e.paymentId);
-    if(e.status==='verified'&&(e.refundReconciledPaise??0)===0&&e.partnerId===partnerId&&d?.partnerId===partnerId&&claim?.partnerId===partnerId)verified.add(e.dealId);
+  const activeSet=new Set(activePartners),verifiedByPartner=new Map(),referralsByPartner=new Map();
+  for(const e of Object.values(state.paymentEvidence||{})){
+   const d=own(b.deals,e.dealId),claim=own(state.paymentClaims,e.paymentId),pid=e.partnerId;
+   if(activeSet.has(pid)&&e.status==='verified'&&(e.refundReconciledPaise??0)===0&&d?.partnerId===pid&&claim?.partnerId===pid){
+    if(!verifiedByPartner.has(pid))verifiedByPartner.set(pid,new Set());verifiedByPartner.get(pid).add(e.dealId);
    }
-   return {partnerId,verifiedDeals:verified.size,tier:tiers.filter(t=>t.minDeals<=verified.size).at(-1)?.name??null,
-    referrals:Object.values(b.referrals||{}).filter(r=>r.referrerId===partnerId).length,
+  }
+  for(const r of Object.values(b.referrals||{}))if(activeSet.has(r.referrerId))referralsByPartner.set(r.referrerId,(referralsByPartner.get(r.referrerId)||0)+1);
+  return {policyConfigured:tiers.length>0,tiers,partners:activePartners.map(partnerId=>{
+   const verified=verifiedByPartner.get(partnerId)?.size||0;
+   return {partnerId,verifiedDeals:verified,tier:tiers.filter(t=>t.minDeals<=verified).at(-1)?.name??null,
+    referrals:referralsByPartner.get(partnerId)||0,
     approvedBonusPaise:Object.values(own(state.ledgers,partnerId)?.entries||{}).filter(e=>e.reward===true).reduce((sum,e)=>sum+e.amount,0)};
   })};
  }
