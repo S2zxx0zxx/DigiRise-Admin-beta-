@@ -69,7 +69,7 @@ function checkoutSummary(state,q,actor,now,payuPreview=false){
  const attempt=checkoutAttempt(state,q.id),order=attempt?.orderId?own(state.checkoutOrders,attempt.orderId):null;
  const eligible=q.status==='approved'&&q.approvalSource==='founder_catalog_v1'&&q.approvedBy===actor.uid&&q.expiresAt>now&&validCommercialSnapshot(q);
  const payu=Object.values(state.payuTestAttempts||{}).filter(a=>a.quote?.leadReference===q.leadReference);
- if(payu.length)return {status:payu.length===1&&!attempt?(payu[0].status==='captured_review_required'?'payu_test_captured_review_required':'payu_test_review_required'):'payu_test_conflict_review_required',canCreate:false,canRecover:false};
+ if(payu.length)return {status:payu.length===1&&!attempt?(payu[0].status==='captured_review_required'?'payu_test_captured_review_required':payu[0].status==='noncapture_review_required'?'payu_test_noncapture_review_required':'payu_test_review_required'):'payu_test_conflict_review_required',canCreate:false,canRecover:false};
  if(payuPreview&&state.payuTestEnabled===true&&!attempt&&!order&&!Object.values(state.checkoutOrders||{}).some(o=>o.leadReference===q.leadReference)&&!Object.values(state.checkoutAttempts||{}).some(a=>a.quote?.leadReference===q.leadReference))return {status:'not_started',canCreate:false,canRecover:false,...(eligible?{payuPreview:true}:{})};
  const claim=order?own(state.checkoutOrderClaims,attempt.orderId):null;
  const evidence=claim?own(state.paymentEvidence,claim):null;

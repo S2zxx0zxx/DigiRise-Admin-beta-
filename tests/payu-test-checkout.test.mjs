@@ -93,3 +93,21 @@ test('Worker explicit environment controls PayU route admission without leaking 
  assert.equal((await f(req(),{})).status,503);assert.equal((await f(req(),env)).status,401);assert.equal(initialized,0);
  await f(new Request(env.DR_PAYU_TEST_CALLBACK_ORIGIN+'/api/finance'),env);assert.equal(legacyArgs,2);
 });
+
+test('independently verified failure/cancellation/pending/auth never unlock; retained observation and later capture are idempotent',async()=>{
+ for(const observation of [{status:'failure',unmappedstatus:'failed',net_amount_debit:'0.00'},{status:'failure',unmappedstatus:'userCancelled'},{status:'pending',unmappedstatus:'pending'},{status:'success',unmappedstatus:'auth'}]){
+  const f=fixture(root(),{observation}),r=await f.adapter.begin(actor,request),body=callback(r.form);
+  assert.equal((await f.adapter.reconcile(txn,body)).status,'noncapture_review_required');
+  let a=f.state().payuTestAttempts[txn];assert.equal(Object.values(a.observations).length,1);assert.equal(Object.values(a.observations)[0].evidence.status,'noncapture_observed');assert.equal(a.evidence,undefined);
+  const before=f.state();await f.adapter.reconcile(txn,body);assert.equal(f.state(),before);await assert.rejects(f.adapter.begin(actor,request));assert.throws(()=>reserveCheckout(f.state(),actor,request,'legacy_nonce',now));
+  observation.status='success';observation.unmappedstatus='captured';observation.net_amount_debit='24999.00';
+  assert.equal((await f.adapter.reconcile(txn,body)).status,'captured_review_required');a=f.state().payuTestAttempts[txn];assert.equal(Object.values(a.observations).length,1);assert.equal(a.evidence.status,'captured');assert.equal(f.state().paymentEvidence,undefined);assert.deepEqual(f.state().ledgers,root().ledgers);
+ }
+});
+test('ambiguous provider status, wrong amount or changed payment identity cannot release or capture the quote',async()=>{
+ for(const observation of [{status:'failure',unmappedstatus:'unknown'},{status:'failure',unmappedstatus:'failed',amt:'1.00'},{status:'pending',unmappedstatus:'captured'}]){
+  const f=fixture(root(),{observation}),r=await f.adapter.begin(actor,request);await assert.rejects(f.adapter.reconcile(txn,callback(r.form)));assert.equal(f.state().payuTestAttempts[txn].status,'form_reserved');await assert.rejects(f.adapter.begin(actor,request));
+ }
+ const observation={status:'failure',unmappedstatus:'failed'},f=fixture(root(),{observation}),r=await f.adapter.begin(actor,request),body=callback(r.form);await f.adapter.reconcile(txn,body);
+ observation.status='success';observation.unmappedstatus='captured';observation.mihpayid='99999';await assert.rejects(f.adapter.reconcile(txn,body));assert.equal(f.state().payuTestAttempts[txn].status,'noncapture_review_required');
+});

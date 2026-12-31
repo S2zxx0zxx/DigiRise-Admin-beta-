@@ -198,7 +198,7 @@ test('PayU preview capability is default-off, founder-only, exact staging host a
   const r=await get(cfg,host);assert.equal(r.code,200);assert.notEqual(r.body.quotes[0].checkout.payuPreview,true);
  }
  const r=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(r.body.quotes[0].checkout,{status:'not_started',canCreate:false,canRecover:false,payuPreview:true});assert.ok(!JSON.stringify(r.body).includes(settings.DR_PAYU_TEST_MERCHANT_SALT));assert.equal((await get(settings,'isolated-staging.digiriseindia.tech','partnerJWT')).code,403);
- for(const [attemptStatus,expected] of [['form_reserved','payu_test_review_required'],['captured_review_required','payu_test_captured_review_required']]){
+ for(const [attemptStatus,expected] of [['form_reserved','payu_test_review_required'],['noncapture_review_required','payu_test_noncapture_review_required'],['captured_review_required','payu_test_captured_review_required']]){
   s.payuTestAttempts={drp_fixture:{quote:s.checkoutQuotes[q.id],status:attemptStatus}};const result=await get(settings,'isolated-staging.digiriseindia.tech');assert.deepEqual(result.body.quotes[0].checkout,{status:expected,canCreate:false,canRecover:false});assert.equal(result.body.quotes[0].canRevoke,false);
  }
 });

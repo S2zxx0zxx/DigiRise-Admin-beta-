@@ -109,7 +109,7 @@ with sync_playwright() as p:
     assert page.get_by_role("button",name="Create test provider order",exact=True).count()==0
     assert page.get_by_role("button",name="Create one-time test payment link",exact=True).count()==0
     assert page.locator('form[action*="payu"]').count()==0 and len(payment_requests)==2
-    for status,label in [("payu_test_review_required","Sandbox attempt pending or outcome uncertain."),("payu_test_captured_review_required","Sandbox capture observed."),("payu_test_conflict_review_required","Conflicting test checkout records.")]:
+    for status,label in [("payu_test_noncapture_review_required","PayU test noncapture status independently observed."),("payu_test_review_required","Sandbox attempt pending or outcome uncertain."),("payu_test_captured_review_required","Sandbox capture observed."),("payu_test_conflict_review_required","Conflicting test checkout records.")]:
         payu_state=status;mount();nav("Deal Management")
         page.get_by_role("button",name="Review quote",exact=True).click()
         page.get_by_text(label,exact=False).wait_for()

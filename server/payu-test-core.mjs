@@ -63,10 +63,24 @@ export function buildPayuTestVerifyRequest(c,q){
  const{key,salt}=config(c),{txnid}=binding(q),command='verify_payment';
  return {url:VERIFY_URL,method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({key,command,var1:txnid,hash:hash([key,command,txnid,salt])}).toString()};
 }
-export function verifiedPayuTestCapture(c,q,response){
+export function verifiedPayuTestObservation(c,q,response){
  const{key}=config(c),b=binding(q),details=response?.transaction_details;
  if(response?.status!==1||!details||typeof details!=='object'||Array.isArray(details)||Object.keys(details).length!==1||!Object.hasOwn(details,b.txnid))fail('PAYU_CAPTURE_UNVERIFIED',409);
  const r=details[b.txnid];
- if(!r||r.txnid!==b.txnid||typeof r.mihpayid!=='string'||!/^\d{1,40}$/.test(r.mihpayid)||r.status!=='success'||r.unmappedstatus!=='captured'||r.productinfo!==b.productinfo||r.firstname!==b.firstname||r.udf1!==b.udf1||(r.key!==undefined&&!exact(r.key,key))||(r.email!==undefined&&r.email!==b.email)||(r.currency!==undefined&&r.currency!=='INR')||parseAmount(r.amt)!==q.amountPaise||parseAmount(r.transaction_amount)!==q.amountPaise||(r.additional_charges!==undefined&&parseAmount(r.additional_charges)!==0)||(r.disc!==undefined&&parseAmount(r.disc)!==0)||(r.net_amount_debit!==undefined&&parseAmount(typeof r.net_amount_debit==='number'?String(r.net_amount_debit):r.net_amount_debit)!==q.amountPaise)||['offerAvailed','offer_key','splitInfo'].some(k=>r[k]!==undefined&&r[k]!==null&&r[k]!=='')||['udf2','udf3','udf4','udf5'].some(k=>r[k]!==undefined&&r[k]!=='') )fail('PAYU_CAPTURE_UNVERIFIED',409);
- return {provider:'payu_test',txnid:b.txnid,paymentId:r.mihpayid,currency:'INR',amountPaise:q.amountPaise,status:'captured'};
+ if(!r||r.txnid!==b.txnid||typeof r.mihpayid!=='string'||!/^\d{1,40}$/.test(r.mihpayid)||r.productinfo!==b.productinfo||r.firstname!==b.firstname||r.udf1!==b.udf1||(r.key!==undefined&&!exact(r.key,key))||(r.email!==undefined&&r.email!==b.email)||(r.currency!==undefined&&r.currency!=='INR')||parseAmount(r.amt)!==q.amountPaise||parseAmount(r.transaction_amount)!==q.amountPaise||(r.additional_charges!==undefined&&parseAmount(r.additional_charges)!==0)||(r.disc!==undefined&&parseAmount(r.disc)!==0)||['offerAvailed','offer_key','splitInfo'].some(k=>r[k]!==undefined&&r[k]!==null&&r[k]!=='')||['udf2','udf3','udf4','udf5'].some(k=>r[k]!==undefined&&r[k]!=='') )fail('PAYU_CAPTURE_UNVERIFIED',409);
+ const net=r.net_amount_debit===undefined?null:parseAmount(typeof r.net_amount_debit==='number'?String(r.net_amount_debit):r.net_amount_debit);
+ const base={provider:'payu_test',txnid:b.txnid,paymentId:r.mihpayid,currency:'INR',amountPaise:q.amountPaise};
+ if(r.status==='success'&&r.unmappedstatus==='captured'){
+  if(net!==null&&net!==q.amountPaise)fail('PAYU_CAPTURE_UNVERIFIED',409);
+  return {...base,status:'captured'};
+ }
+ // Provider outcome is an observation only. Even failed or cancelled does not
+ // prove irrevocable finality or absence of a temporary bank hold/reversal.
+ const granular=typeof r.unmappedstatus==='string'?r.unmappedstatus.toLowerCase():'';
+ const supported=(r.status==='failure'&&['failed','usercancelled','bounced','dropped'].includes(granular))||(r.status==='pending'&&['pending','in progress','inprogress'].includes(granular))||(r.status==='success'&&granular==='auth');
+ if(!supported||(net!==null&&net!==0&&net!==q.amountPaise))fail('PAYU_CAPTURE_UNVERIFIED',409);
+ return {...base,status:'noncapture_observed',providerStatus:r.status,providerUnmappedStatus:granular};
+}
+export function verifiedPayuTestCapture(c,q,response){
+ const observed=verifiedPayuTestObservation(c,q,response);if(observed.status!=='captured')fail('PAYU_CAPTURE_UNVERIFIED',409);return observed;
 }

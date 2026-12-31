@@ -3,7 +3,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {FinanceError} from './finance.mjs';
 import {isolatedDatabaseURL} from './staging.mjs';
 import {validateApprovedQuote,requireFounder,parseCheckoutRequest,checkoutAttempt} from './checkout-intent.mjs';
-import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,validatePayuTestCallbackEnvelope,buildPayuTestVerifyRequest,verifiedPayuTestCapture} from './payu-test-core.mjs';
+import {newPayuTestTransactionId,buildPayuTestForm,validatePayuTestCallback,validatePayuTestCallbackEnvelope,buildPayuTestVerifyRequest,verifiedPayuTestObservation} from './payu-test-core.mjs';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:undefined;
 const exactId=x=>typeof x==='string'&&/^drp_[a-f0-9]{20}$/.test(x);
@@ -35,15 +35,22 @@ function reserve(state,actor,input,txn,nonce,c,now){
  next.payuTestAttempts[txn]={txnid:txn,provider:'payu_test',merchant:c.merchant,keyDigest:c.keyDigest,project:c.project,origin:c.origin,quote:structuredClone(q),quoteDigest:digest(canonical(q)),nonce,status:'form_reserved',createdAt:now};
  size(next);return next;
 }
-function capture(state,txn,c,now,evidence){
+function recordObservation(state,txn,c,now,evidence){
  const a=validateAttempt(state,txn,c,now);
- if(evidence.txnid!==txn||evidence.currency!==a.quote.currency||evidence.amountPaise!==a.quote.amountPaise||evidence.provider!=='payu_test'||evidence.status!=='captured')fail(409,'PAYU_CAPTURE_UNVERIFIED');
+ if(evidence.txnid!==txn||evidence.currency!==a.quote.currency||evidence.amountPaise!==a.quote.amountPaise||evidence.provider!=='payu_test'||!['captured','noncapture_observed'].includes(evidence.status))fail(409,'PAYU_CAPTURE_UNVERIFIED');
  if(a.status==='captured_review_required'){
   if(canonical(a.evidence)!==canonical(evidence))fail(409,'PAYU_CAPTURE_CONFLICT');
   return state;
  }
- if(a.status!=='form_reserved'||Object.values(state.payuTestAttempts||{}).some(x=>x.txnid!==txn&&x.evidence?.paymentId===evidence.paymentId))fail(409,'PAYU_CAPTURE_CONFLICT');
- const next=structuredClone(state);const n=next.payuTestAttempts[txn];n.status='captured_review_required';n.evidence=evidence;n.observedAt=now;size(next);return next;
+ if(!['form_reserved','noncapture_review_required'].includes(a.status)||Object.values(state.payuTestAttempts||{}).some(x=>x.txnid!==txn&&(x.evidence?.paymentId===evidence.paymentId||Object.values(x.observations||{}).some(o=>o.evidence?.paymentId===evidence.paymentId)))||Object.values(a.observations||{}).some(o=>o.evidence?.paymentId!==evidence.paymentId))fail(409,'PAYU_CAPTURE_CONFLICT');
+ const next=structuredClone(state);const n=next.payuTestAttempts[txn];
+ if(evidence.status==='noncapture_observed'){
+  const key=digest(canonical(evidence));n.observations??={};
+  if(Object.hasOwn(n.observations,key))return state;
+  if(Object.keys(n.observations).length>=8)fail(409,'PAYU_OBSERVATION_REVIEW_REQUIRED');
+  n.observations[key]={evidence,observedAt:now};n.status='noncapture_review_required';
+ }else{n.status='captured_review_required';n.evidence=evidence;n.observedAt=now}
+ size(next);return next;
 }
 // Injected store is explicitly private/atomic and provider verification is injected.
 // This factory is NOT wired to Firebase, HTTP, UI, or deployed Worker. A test
@@ -69,8 +76,8 @@ export function payuTestCheckoutCandidate({env,store,verifyProvider,now=Date.now
    // Authentication of callback alone is insufficient; never trust callback amount/status.
    const request=buildPayuTestVerifyRequest(c.config,b);
    const response=await verifyProvider(request);
-   const evidence=verifiedPayuTestCapture(c.config,b,response);
-   const final=await store.atomic(current=>capture(current,txn,c,now(),evidence));
+   const evidence=verifiedPayuTestObservation(c.config,b,response);
+   const final=await store.atomic(current=>recordObservation(current,txn,c,now(),evidence));
    return {status:lookup(final,txn).status,txnid:txn};
   }
  };

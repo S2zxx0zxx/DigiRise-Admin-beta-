@@ -14,6 +14,7 @@ export function renderPayuTestCheckout(role,checkout,quote){
      const status=checkout.status;
      if(status==='payu_test_captured_review_required')controls.append(node('p','v3-status','Sandbox capture observed. Founder review required; no live payment, credit, or invoice confirmed.'));
      else if(status==='payu_test_conflict_review_required')controls.append(node('p','v3-status','Conflicting test checkout records. Review required; new checkout locked.'));
+     else if(status==='payu_test_noncapture_review_required')controls.append(node('p','v3-status','PayU test noncapture status independently observed. No final reversal or safe retry proven. Checkout remains locked for Founder review.'));
      else if(status==='payu_test_review_required')controls.append(node('p','v3-status','Sandbox attempt pending or outcome uncertain. Failed or cancelled attempts remain locked until independently verified recovery.'));
      else if(checkout.payuPreview===true&&status==='not_started'){
       controls.append(node('p','','Sandbox preview only. No order or transaction is created.'));

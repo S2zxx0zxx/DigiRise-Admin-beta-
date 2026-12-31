@@ -15,6 +15,6 @@ test('Founder only explicit sandbox preview produces local approved amount and n
 });
 test('review lock/capture/conflict messaging exposes no payment button or paid claim',()=>{
  const prior=globalThis.document;globalThis.document={createElement:fakeNode};try{
- for(const [status,pattern] of [['payu_test_review_required',/remain locked/],['payu_test_captured_review_required',/no live payment, credit, or invoice confirmed/],['payu_test_conflict_review_required',/new checkout locked/]]){const n=renderPayuTestCheckout('founder',{status,payuPreview:true},quote);assert.match(text(n),pattern);assert.ok(all(n).every(x=>x.tag!=='button'));}
+ for(const [status,pattern] of [['payu_test_noncapture_review_required',/No final reversal or safe retry proven/],['payu_test_review_required',/remain locked/],['payu_test_captured_review_required',/no live payment, credit, or invoice confirmed/],['payu_test_conflict_review_required',/new checkout locked/]]){const n=renderPayuTestCheckout('founder',{status,payuPreview:true},quote);assert.match(text(n),pattern);assert.ok(all(n).every(x=>x.tag!=='button'));}
  }finally{globalThis.document=prior}
 });
