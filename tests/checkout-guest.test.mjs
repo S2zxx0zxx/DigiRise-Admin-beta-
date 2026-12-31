@@ -5,7 +5,7 @@ import {reserveCheckout,checkoutAttempt,finishCheckout,holdCheckout,checkoutResu
 import {checkoutHandler} from '../server/checkout-http.mjs';
 import {createTestOrder} from '../server/checkout-razorpay.mjs';
 import {reconcileProviderPayment} from '../server/razorpay-evidence.mjs';
-import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument,autoOnboardCapturedOrder} from '../server/guest-access.mjs';
+import {onboardGuestProject,projectIdFor,hashGuestToken,issueGuestGrant,exchangeGuestGrant,guestView,guestDocument,revokeGuestAccess,logoutGuest,consumeGuestRate,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument,autoOnboardCapturedOrder,manageProjectOperations} from '../server/guest-access.mjs';
 import {guestHandler} from '../server/guest-http.mjs';
 import {readGuestPdf,inspectGuestPdf} from '../server/guest-drive.mjs';
 const NOW=Date.now(), founder={role:'founder',uid:'F1',recent:true},partner={role:'partner',uid:'A1',recent:true};
@@ -249,4 +249,22 @@ test('automatic onboarding requires explicit enablement, canonical approval and 
  assert.equal(next.customerProjects[pid(1)].milestones[0].status,'pending');
  assert.equal(autoOnboardCapturedOrder(next,'order_TEST1','pay_TEST1',NOW+6),next);
  assert.equal(next.guestAccess.grants,undefined);assert.equal(next.ledgers,undefined);
+});
+
+test('project operational assignment and instructions are founder-approved, isolated and do not mutate financial attribution',()=>{
+ let s=paid(paid(fixture(),1),2);s=onboardGuestProject(s,founder,'order_TEST1',NOW+2);s=onboardGuestProject(s,founder,'order_TEST2',NOW+2);
+ const c={action:'assignProject',orderId:'order_TEST1',expectedRevision:0,partnerId:'P2',reason:'Operational delivery owner',confirmed:true};
+ err(()=>manageProjectOperations(s,partner,c,NOW+3),'ROLE_FORBIDDEN');
+ err(()=>manageProjectOperations(s,founder,{...c,partnerId:'P3'},NOW+3),'PARTNER_NOT_ACTIVE');
+ const next=manageProjectOperations(s,founder,c,NOW+3);
+ assert.equal(next.customerProjects[pid(1)].assignedPartnerId,'P2');assert.equal(next.customerProjects[pid(1)].ownerUid,'F1');
+ assert.deepEqual(next.checkoutOrders,s.checkoutOrders);assert.deepEqual(next.paymentEvidence,s.paymentEvidence);
+ err(()=>manageProjectOperations(next,founder,c,NOW+4),'PROJECT_REVIEW_CHANGED');
+ s=manageProjectOperations(next,founder,{action:'publishInstruction',orderId:'order_TEST1',expectedRevision:1,message:'Review the approved scope with your representative.',confirmed:true},NOW+4);
+ s=issueGuestGrant(s,founder,pid(1),hash(1),NOW+5);s=exchangeGuestGrant(s,hash(1),hash(2),NOW+6);
+ s=issueGuestGrant(s,founder,pid(2),hash(3),NOW+5);s=exchangeGuestGrant(s,hash(3),hash(4),NOW+6);
+ assert.equal(guestView(s,hash(2),NOW+7).instruction.message,'Review the approved scope with your representative.');
+ assert.equal(guestView(s,hash(4),NOW+7).instruction,undefined);assert.equal(guestView(s,hash(2),NOW+7).assignedPartnerId,undefined);
+ s=manageProjectOperations(s,founder,{action:'withdrawInstruction',orderId:'order_TEST1',expectedRevision:2,confirmed:true},NOW+8);
+ assert.equal(guestView(s,hash(2),NOW+9).instruction,undefined);
 });

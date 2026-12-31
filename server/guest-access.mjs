@@ -64,7 +64,7 @@ function createVerifiedProject(s,orderId,now,approvedBy,source){
  const next=structuredClone(s);next.customerProjects??={};
  next.customerProjects[pid]={id:pid,customerId:o.customerId,orderId,quoteId:o.quoteId,paymentId,status:'confirmed',guestEpoch:0,accessRevoked:false,
   milestones:o.milestones.map(m=>({id:m.id,label:m.label,status:'pending'})),documents:{},
-  createdAt:now,approvedBy,creationSource:source,assignedPartnerId:null};
+  createdAt:now,approvedBy,creationSource:source,ownerUid:approvedBy,assignedPartnerId:null};
  limit(next);return next;
 }
 // Called only by the authenticated provider reconciliation path after its
@@ -130,7 +130,7 @@ export function guestView(s,sessionHash,now){
  const milestones=Array.isArray(p.milestones)?p.milestones.filter(m=>validId(m.id)&&label(m.label,120)&&milestoneStatuses.includes(m.status)).map(m=>({id:m.id,label:m.label,status:m.status})):[];
  const documents=[];
  for(const d of Object.values(p.documents||{})){if(!validId(d?.id))continue;try{const v=approvedDoc(p,d.id);documents.push({id:v.id,title:v.title,kind:v.kind})}catch{}}
- return {orderReference:p.orderId,status:p.status,milestones,documents};
+ return {orderReference:p.orderId,status:p.status,milestones,documents,...(p.customerInstruction?{instruction:{message:p.customerInstruction.message,updatedAt:p.customerInstruction.updatedAt}}:{})};
 }
 export function guestDocument(s,sessionHash,documentId,now){
  const p=sessionProject(s,sessionHash,now),d=approvedDoc(p,id(documentId));
@@ -156,6 +156,7 @@ export function founderProjectView(s,actor,orderId){
  if(!p){verifiedOrder(s,orderId);return {projectId:pid,orderReference:orderId,status:'not_onboarded'};}
  if(p.id!==pid||p.orderId!==orderId)fail(409,'PROJECT_ID_CONFLICT');
  return {projectId:pid,orderReference:orderId,status:p.status,revision:p.revision??0,accessRevoked:p.accessRevoked===true,
+ ownerAssigned:(p.ownerUid??p.approvedBy)===actor.uid,assignedPartnerId:p.assignedPartnerId??null,customerInstruction:p.customerInstruction?{message:p.customerInstruction.message,updatedAt:p.customerInstruction.updatedAt}:null,
  milestones:(p.milestones||[]).map(m=>({id:m.id,label:m.label,status:m.status})),documents:Object.values(p.documents||{}).map(d=>({id:d.id,title:d.title,kind:d.kind,active:d.active===true}))};
 }
 export function advanceGuestProject(s,actor,command,now){
@@ -212,4 +213,31 @@ export function withdrawProjectDocument(s,actor,command,now){
  const d=own(p.documents,id(command.documentId));
  if(!d||d.id!==command.documentId||d.projectId!==pid||d.customerId!==p.customerId||d.active!==true)fail(404,'DOCUMENT_UNAVAILABLE');
  const next=structuredClone(s),target=next.customerProjects[pid];target.documents[d.id].active=false;target.documents[d.id].withdrawnAt=now;target.documents[d.id].withdrawnBy=actor.uid;target.revision=revision+1;target.progressAudit??={};target.progressAudit[String(target.revision)]={actor:actor.uid,at:now,action:'withdrawDocument',documentId:d.id};limit(next);return next;
+}
+
+/** Operational ownership is separate from immutable payment/commission attribution.
+ * Assigning a project does not grant guest links, document access or new payment claims. */
+export function manageProjectOperations(s,actor,command,now){
+ ready(s);requireFounder(actor);nowOrFail(now);
+ const p=projectFor(s,projectIdFor(command.orderId)),revision=p.revision??0;
+ if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER||command.expectedRevision!==revision)fail(409,'PROJECT_REVIEW_CHANGED');
+ if(!['confirmed','in_progress','awaiting_customer'].includes(p.status)||command.confirmed!==true)fail(409,'PROJECT_OPERATION_NOT_ALLOWED');
+ const next=structuredClone(s),target=next.customerProjects[p.id],audit={actor:actor.uid,at:now,action:command.action};
+ if(command.action==='assignProject'){
+  if(!label(command.reason,240))fail(400,'INVALID_ASSIGNMENT_REASON');
+  if(command.partnerId!==null){
+   id(command.partnerId);
+   if(Object.values(s.members||{}).filter(m=>m.active===true&&m.partnerId===command.partnerId).length!==1)fail(409,'PARTNER_NOT_ACTIVE');
+  }
+  target.ownerUid=actor.uid;target.assignedPartnerId=command.partnerId;
+  audit.previousPartnerId=p.assignedPartnerId??null;audit.assignedPartnerId=command.partnerId;audit.reason=command.reason;
+ }else if(command.action==='publishInstruction'){
+  if(typeof command.message!=='string'||command.message.length>1000||!label(command.message,1000))fail(400,'INVALID_INSTRUCTION');
+  target.customerInstruction={message:command.message.trim(),updatedAt:now,approvedBy:actor.uid};
+ }else if(command.action==='withdrawInstruction'){
+  if(!p.customerInstruction)fail(409,'INSTRUCTION_UNAVAILABLE');
+  delete target.customerInstruction;
+ }else fail(400,'INVALID_GUEST_ACTION');
+ target.revision=revision+1;target.progressAudit??={};target.progressAudit[String(target.revision)]=audit;
+ limit(next);return next;
 }

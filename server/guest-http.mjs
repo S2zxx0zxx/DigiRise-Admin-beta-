@@ -1,6 +1,6 @@
 import {FinanceError,principal} from './finance.mjs';
 import {isolatedStaging} from './staging.mjs';
-import {makeGuestToken,hashGuestToken,projectIdFor,issueGuestGrant,onboardGuestProject,exchangeGuestGrant,revokeGuestAccess,logoutGuest,guestView,guestDocument,guestSessionSeconds,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument} from './guest-access.mjs';
+import {makeGuestToken,hashGuestToken,projectIdFor,issueGuestGrant,onboardGuestProject,exchangeGuestGrant,revokeGuestAccess,logoutGuest,guestView,guestDocument,guestSessionSeconds,founderProjectView,advanceGuestProject,reviewProjectDocument,publishProjectDocument,withdrawProjectDocument,manageProjectOperations} from './guest-access.mjs';
 const COOKIE='__Host-digirise_guest';
 const fail=(status,code)=>{throw new FinanceError(status,code)};
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -71,12 +71,16 @@ export function guestHandler({env=process.env,getProvider,getPdf,inspectPdf,now=
    const isDocReview=exact(value,['action','orderId','expectedRevision','fileId','title','kind'])&&value.action==='reviewDocument';
    const isDocPublish=exact(value,['action','orderId','expectedRevision','fileId','title','kind','expectedSha256','confirmed'])&&value.action==='publishDocument';
    const isDocWithdraw=exact(value,['action','orderId','expectedRevision','documentId'])&&value.action==='withdrawDocument';
-   if(!isOnboard&&!isIssue&&!isRevoke&&!isReview&&!isMilestone&&!isProgress&&!isDocReview&&!isDocPublish&&!isDocWithdraw)fail(400,'INVALID_GUEST_ACTION');
+   const isAssignment=exact(value,['action','orderId','expectedRevision','partnerId','reason','confirmed'])&&value.action==='assignProject';
+   const isInstruction=exact(value,['action','orderId','expectedRevision','message','confirmed'])&&value.action==='publishInstruction';
+   const isWithdrawInstruction=exact(value,['action','orderId','expectedRevision','confirmed'])&&value.action==='withdrawInstruction';
+   if(!isOnboard&&!isIssue&&!isRevoke&&!isReview&&!isMilestone&&!isProgress&&!isDocReview&&!isDocPublish&&!isDocWithdraw&&!isAssignment&&!isInstruction&&!isWithdrawInstruction)fail(400,'INVALID_GUEST_ACTION');
    const bearer=req.headers?.authorization;if(typeof bearer!=='string'||bearer.length>8192||!/^Bearer [A-Za-z0-9._-]+$/.test(bearer))fail(401,'AUTH_REQUIRED');
    await p.rate('founder',now(),60);
    let decoded;try{decoded=await p.verify(bearer.slice(7))}catch{fail(401,'AUTH_REQUIRED')}
    const actor=principal(decoded,env.DR_FOUNDER_UID,now());
    if(isReview)return reply(200,founderProjectView(await p.read(),actor,value.orderId));
+   if(isAssignment||isInstruction||isWithdrawInstruction){const state=await p.atomic(s=>manageProjectOperations(s,actor,value,now()));return reply(200,founderProjectView(state,actor,value.orderId))}
    if(isDocWithdraw){const state=await p.atomic(s=>withdrawProjectDocument(s,actor,value,now()));return reply(200,founderProjectView(state,actor,value.orderId))}
    if(isDocReview||isDocPublish){
     if(env.DR_OS_V3_GUEST_DRIVE_ENABLED!=='1'||typeof inspectPdf!=='function')fail(503,'DOCUMENT_UNAVAILABLE');

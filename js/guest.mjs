@@ -6,7 +6,7 @@ const pretty={confirmed:'Confirmed',in_progress:'In progress',awaiting_customer:
 const api='/api/guest';
 function clearProject(){
  details.hidden=true;byId('order-reference').textContent='';byId('project-state').textContent='';
- byId('milestones').replaceChildren();byId('documents').replaceChildren();
+ byId('milestones').replaceChildren();byId('documents').replaceChildren();byId('customer-instructions').hidden=true;byId('customer-instruction-text').textContent='';
 }
 function list(container,entries,make,empty){
  container.replaceChildren();
@@ -22,6 +22,7 @@ function project(value){
   if(typeof d.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(d.id)||typeof d.title!=='string')return;
   const a=document.createElement('a');a.textContent=d.title;a.href=api+'?action=document&documentId='+encodeURIComponent(d.id);a.download='DigiRise-document.pdf';a.referrerPolicy='no-referrer';li.append(a);
  },'No approved documents are available yet.');
+ if(typeof value.instruction?.message==='string'&&value.instruction.message.length<=1000){byId('customer-instruction-text').textContent=value.instruction.message;byId('customer-instructions').hidden=false}
  status.textContent='Secure project access confirmed.';details.hidden=false;
 }
 async function request(url,value){

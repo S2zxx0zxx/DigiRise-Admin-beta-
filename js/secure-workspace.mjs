@@ -221,6 +221,18 @@ export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActi
     table(docs,['Title','Type','Status','Action'],(p.documents||[]).map(d=>[d.title,label(d.kind),d.active?'Available':'Withdrawn',d.active?run('Withdraw document',{action:'withdrawDocument',orderId,expectedRevision:p.revision,documentId:d.id}):'Withdrawn']));
     result.append(docs);
     if(p.accessRevoked){result.append(node('p','','Guest access revoked. Progress changes require authorized review.'));return}
+    if(['confirmed','in_progress','awaiting_customer'].includes(p.status)){
+     const ownership=node('section','v3-project-section');ownership.append(node('h4','','Operational project assignment'),node('p','','Owner: '+(p.ownerAssigned?'Founder':'Review required')+' · Partner: '+(p.assignedPartnerId||'Unassigned')));
+     const af=node('form','v3-form'),partnerId=field(af,'Active partner ID (blank to unassign)'),reason=field(af,'Reason for assignment'),consent=field(af,'I authorize this operational assignment','checkbox'),save=node('button','v3-primary','Save assignment');
+     partnerId.required=false;partnerId.value=p.assignedPartnerId||'';reason.maxLength=240;save.type='submit';af.append(save);ownership.append(af,node('p','','Assignment is internal only. It does not alter commissions or grant customer document access.'));result.append(ownership);
+     af.onsubmit=async e=>{e.preventDefault();if(save.disabled||!consent.checked)return;save.disabled=true;try{await call({action:'assignProject',orderId,expectedRevision:p.revision,partnerId:partnerId.value.trim()||null,reason:reason.value.trim(),confirmed:true});await review(orderId)}catch{ownership.append(node('p','v3-status','Assignment not completed. Review active partner and current revision.'))}finally{save.disabled=false}};
+     const instructions=node('section','v3-project-section');instructions.append(node('h4','','Customer onboarding instructions'),node('p','','Publish project-specific instructions inside the existing secure guest portal. No email or message is sent automatically.'));
+     const inf=node('form','v3-form'),messageLabel=node('label','','Approved customer instructions'),messageInput=node('textarea'),ok=field(inf,'I reviewed these instructions for this exact customer','checkbox'),publish=node('button','v3-primary','Publish customer instructions');
+     messageInput.required=true;messageInput.maxLength=1000;messageInput.rows=4;messageInput.value=p.customerInstruction?.message||'';messageLabel.append(messageInput);inf.prepend(messageLabel);publish.type='submit';inf.append(publish);instructions.append(inf);
+     inf.onsubmit=async e=>{e.preventDefault();if(publish.disabled||!ok.checked)return;publish.disabled=true;try{await call({action:'publishInstruction',orderId,expectedRevision:p.revision,message:messageInput.value.trim(),confirmed:true});await review(orderId)}catch{instructions.append(node('p','v3-status','Publication not confirmed. Use a short plain-text instruction and review the current revision.'))}finally{publish.disabled=false}};
+     if(p.customerInstruction)instructions.append(run('Withdraw customer instructions',{action:'withdrawInstruction',orderId,expectedRevision:p.revision,confirmed:true}));
+     result.append(instructions);
+    }
     const df=node('form','v3-form'),file=field(df,'Private Drive PDF file ID'),dt=field(df,'Document title'),kind=field(df,'Document type','select',[['proposal','Proposal'],['invoice','Invoice'],['deliverable','Deliverable']]),check=node('button','v3-primary','Inspect private PDF'),preview=node('section');
     check.type='submit';df.append(check);docs.append(df,preview);
     for(const x of [file,dt,kind])x.addEventListener('input',()=>preview.replaceChildren());
