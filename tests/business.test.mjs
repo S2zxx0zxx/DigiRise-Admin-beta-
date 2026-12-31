@@ -96,3 +96,14 @@ test('Founder membership suspension and explicit restoration preserve records an
  err(()=>businessCommand(pending,owner,{...c,active:true},1),'INVALID_ACCESS_TRANSITION');
  assert.equal(businessView(pending,owner,'partners').items.find(x=>x.id==='P1').canChangeAccess,false);
 });
+
+test('profile and Founder settings are revision-bound, scoped and do not mutate financial or identity state',()=>{
+ const s=root(),cmd={type:'setWorkspaceProfile',id:'PROFILE1',expectedRevision:0,displayName:'Partner One',theme:'dark',density:'compact'};
+ const n=businessCommand(s,p1,cmd,1);assert.equal(businessView(n,p1,'profile').profile.displayName,'Partner One');assert.equal(businessView(n,p2,'profile').profile.displayName,'');assert.equal(businessCommand(n,p1,cmd,2),n);
+ err(()=>businessCommand(n,p1,{...cmd,id:'PROFILE2'},2),'PROFILE_REVIEW_CHANGED');
+ const settings={type:'setFounderSettings',id:'SET1',expectedRevision:0,workspaceName:'DigiRise Workspace',supportEmail:'support@example.invalid',idleMinutes:10};
+ err(()=>businessCommand(n,p1,settings,2),'OPERATION_FORBIDDEN');err(()=>businessCommand(n,{...owner,recent:false},settings,2),'RECENT_AUTH_REQUIRED');
+ const next=businessCommand(n,owner,settings,2);assert.equal(businessView(next,p1,'overview').preferences.settings.idleMinutes,10);assert.deepEqual(next.members,s.members);assert.deepEqual(next.ledgers,s.ledgers);
+ err(()=>businessCommand(next,owner,{...settings,id:'SET2'},3),'SETTINGS_REVIEW_CHANGED');
+ err(()=>businessCommand(next,owner,{...settings,id:'SET3',expectedRevision:1,idleMinutes:0},3),'INVALID_SETTINGS');
+});

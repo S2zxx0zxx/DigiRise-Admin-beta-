@@ -57,3 +57,12 @@
  #secure-workspace .v3-dock-button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;border-radius:18px;font-size:10px;padding:8px 2px;color:var(--muted)}
  #secure-workspace .v3-dock-button[aria-current="page"]{color:var(--accent);background:color-mix(in srgb,var(--accent),transparent 88%)}
 }
+
+/* Profile and Settings use the same private shell and semantic tokens. */
+#secure-workspace .v3-card{overflow-wrap:anywhere}
+#secure-workspace .v3-form input:not([type=checkbox]),#secure-workspace .v3-form select{min-width:0;width:100%}
+#secure-workspace .v3-card button+button{margin-inline-start:8px;margin-block-start:6px}
+#secure-workspace[data-density=compact] .v3-table th,#secure-workspace[data-density=compact] .v3-table td{padding:7px 10px}
+#secure-workspace input[type=checkbox]{min-height:20px;width:20px;accent-color:var(--accent);flex:none}
+@media(max-width:480px){#secure-workspace .v3-header-group{min-width:0}#secure-workspace .v3-header-group strong{overflow-wrap:anywhere;font-size:12px}#secure-workspace .v3-card{padding:14px}#secure-workspace .v3-form{max-width:100%}}
+@media(prefers-reduced-motion:reduce){#secure-workspace *{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}

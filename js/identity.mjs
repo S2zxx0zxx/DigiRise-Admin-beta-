@@ -35,7 +35,7 @@ function render(next){
   el(input).value='';
  }
  el('password').autocomplete=next==='partner-signup'||next==='reset-password'?'new-password':'current-password';
- el('password').minLength=next==='partner-signup'||next==='reset-password'?12:1;
+ el('password').minLength=next==='partner-signup'||next==='reset-password'?15:1;
  if(['partner-login','admin-login'].includes(next)){
   button('Forgot password',()=>render('forgot-password'));button('Account recovery',()=>render('account-recovery'));
   button(next==='admin-login'?'Partner login':'Founder login',()=>loginScreen(next==='admin-login'?'partner':'founder'));
@@ -54,6 +54,12 @@ async function request(view='',body){
  const r=await fetch('/api/identity'+(view?'?view='+encodeURIComponent(view):''),{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
  const value=await r.json();if(!r.ok)throw Object.assign(Error('Request failed'),{code:value.error,status:r.status});return value;
 }
+function workspaceSessionActions(){
+ return {resetPassword:async()=>{const u=auth.currentUser;if(!u?.emailVerified||!u.email)throw Error('Verified email required');await sdk.sendPasswordResetEmail(auth,u.email)}};
+}
+async function leaveWorkspace(role,reason){
+ try{await sdk.signOut(auth)}finally{loginScreen(role);if(reason==='session-expired'||reason==='account-restricted')render(reason)}
+}
 async function afterLogin(){
  const user=auth.currentUser;if(!user){render('session-expired');return}
  await sdk.reload(user);
@@ -66,11 +72,11 @@ async function afterLogin(){
  const value=await request();
  if(mode==='founder'){
   if(value.role!=='founder'){await sdk.signOut(auth);render('access-denied');return}
-  if(await mountWorkspace({auth,requestIdentity:request,role:'founder',exit:async()=>{await sdk.signOut(auth);loginScreen('founder')}}))return;
+  if(await mountWorkspace({auth,requestIdentity:request,role:'founder',sessionActions:workspaceSessionActions(),exit:reason=>leaveWorkspace('founder',reason)}))return;
   render('founder-applications');await refreshQueue();return;
  }
  if(value.role==='founder'){await sdk.signOut(auth);render('access-denied');return}
- if(value.role==='partner'&&await mountWorkspace({auth,requestIdentity:request,role:'partner',exit:async()=>{await sdk.signOut(auth);loginScreen('partner')}}))return;
+ if(value.role==='partner'&&await mountWorkspace({auth,requestIdentity:request,role:'partner',sessionActions:workspaceSessionActions(),exit:reason=>leaveWorkspace('partner',reason)}))return;
  if(!value.application&&value.role==='applicant'){render('apply');return}
  render('application-status');
  const a=value.application;

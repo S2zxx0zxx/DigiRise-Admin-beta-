@@ -7,6 +7,7 @@ export function identityProvider(){
  const app=serverApp(),ref=getDatabase(app).ref('v3Identity');
  return {
   verify:token=>getAuth(app).verifyIdToken(token,true),
+  revokeSelfSessions:uid=>getAuth(app).revokeRefreshTokens(uid),
   async status(actor){return applicationView((await ref.get()).val(),actor)},
   async queue(actor){return applicationQueue((await ref.get()).val(),actor)},
   async mutate(actor,input,when){

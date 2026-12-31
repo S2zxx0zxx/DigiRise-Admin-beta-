@@ -18,7 +18,9 @@ const schema={
  attributeReferral:['id','type','referrerId','inviteeId','evidenceId'],
  setFollowup:['id','type','dealId','dueDate','note'],
  setMonthlyGoal:['id','type','month','target'],
- setPartnerAccess:['id','type','partnerId','expectedRevision','active','reason']
+ setPartnerAccess:['id','type','partnerId','expectedRevision','active','reason'],
+ setWorkspaceProfile:['id','type','expectedRevision','displayName','theme','density'],
+ setFounderSettings:['id','type','expectedRevision','workspaceName','supportEmail','idleMinutes']
 };
 export function parseBusinessCommand(input){
  if(!input||typeof input!=='object'||!Object.hasOwn(schema,input.type)||Object.keys(input).length!==schema[input.type].length||schema[input.type].some(k=>!Object.hasOwn(input,k)))fail(400,'INVALID_COMMAND');
@@ -49,6 +51,15 @@ export function parseBusinessCommand(input){
    if(input.dueDate!==null&&(typeof input.dueDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)||!Number.isFinite(Date.parse(input.dueDate+'T00:00:00Z'))||new Date(input.dueDate+'T00:00:00Z').toISOString().slice(0,10)!==input.dueDate))fail(400,'INVALID_FOLLOWUP_DATE');
    if(typeof input.note!=='string'||input.note.length>240||/[\p{Cc}\p{Cf}]/u.test(input.note))fail(400,'INVALID_TEXT');
    return {...c,dealId:id(input.dealId),dueDate:input.dueDate,note:input.note.trim()};
+  }
+  case 'setWorkspaceProfile':
+   if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||!['light','dark','system'].includes(input.theme)||!['comfortable','compact'].includes(input.density))fail(400,'INVALID_PREFERENCES');
+   return {...c,expectedRevision:input.expectedRevision,displayName:text(input.displayName,2,80),theme:input.theme,density:input.density};
+  case 'setFounderSettings':{
+   if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||!Number.isInteger(input.idleMinutes)||input.idleMinutes<5||input.idleMinutes>30)fail(400,'INVALID_SETTINGS');
+   const supportEmail=typeof input.supportEmail==='string'?input.supportEmail.trim().toLowerCase():null;
+   if(supportEmail===null||supportEmail.length>180||(supportEmail&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(supportEmail)))fail(400,'INVALID_SUPPORT_EMAIL');
+   return {...c,expectedRevision:input.expectedRevision,workspaceName:text(input.workspaceName,2,60),supportEmail,idleMinutes:input.idleMinutes};
   }
   case 'setPartnerAccess':
    if(typeof input.active!=='boolean'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail(400,'INVALID_ACCESS_COMMAND');
@@ -105,10 +116,16 @@ function assignmentFinanciallyLocked(state,d){
  return Object.values(state.checkoutQuotes||{}).some(linked)||Object.values(state.checkoutOrders||{}).some(linked)||
   Object.values(state.checkoutAttempts||{}).some(x=>linked(x.quote))||Object.values(state.paymentEvidence||{}).some(linked);
 }
+function workspacePreferences(b,actor){
+ const p=own(b.workspaceProfiles,actor.uid),s=b.workspaceSettings;
+ return {profile:{revision:p?.revision??0,displayName:p?.displayName??'',theme:p?.theme??'system',density:p?.density??'comfortable'},
+ settings:{revision:s?.revision??0,workspaceName:s?.workspaceName??'DigiRise',supportEmail:s?.supportEmail??'',idleMinutes:Number.isInteger(s?.idleMinutes)&&s.idleMinutes>=5&&s.idleMinutes<=30?s.idleMinutes:15}};
+}
 export function businessView(state,actor,view,cursor){
  const scope=access(state,actor),b=state.business;
  if(cursor)id(cursor);
  const deals=Object.values(b.deals||{}).filter(d=>scope.founder||(d.canonicalLead?explicitlyAssigned(d,scope.partnerId):d.partnerId===scope.partnerId));
+ if(view==='profile')return workspacePreferences(b,actor);
  if(view==='catalog')return paginate(Object.values(b.services||{}).filter(s=>scope.founder||s.active),cursor);
  if(view==='deals'){const page=paginate(deals,cursor);return {...page,items:page.items.map(d=>({...dealView(d,scope,state),...(!scope.founder&&workingDeal(d)?{followup:ownFollowup(b,d,scope.partnerId),canSetFollowup:true}:{})}))}}
  if(view==='clients'){
@@ -162,14 +179,14 @@ export function businessView(state,actor,view,cursor){
   const counts=Object.fromEntries(stages.map(s=>[s,legacyDeals.filter(d=>d.stage===s).length]));
   const intakeCounts=Object.fromEntries(['new','qualified','closed','cancelled'].map(s=>[s,canonical.filter(d=>d.canonicalLead.status===s).length]));
   const ledger=scope.founder?null:own(state.ledgers,scope.partnerId);
-  return {role:actor.role,partnerId:scope.partnerId??null,dealCounts:counts,dealCount:legacyDeals.length,intakeCounts,intakeCount:canonical.length,finance:ledger?{...financeTotals(ledger),...(reviewRequired(state,scope.partnerId)?{reviewRequired:true}:{})}:null,...(!scope.founder?{planning:partnerPlanning(b,deals,scope.partnerId)}:{})};
+  return {role:actor.role,partnerId:scope.partnerId??null,preferences:workspacePreferences(b,actor),dealCounts:counts,dealCount:legacyDeals.length,intakeCounts,intakeCount:canonical.length,finance:ledger?{...financeTotals(ledger),...(reviewRequired(state,scope.partnerId)?{reviewRequired:true}:{})}:null,...(!scope.founder?{planning:partnerPlanning(b,deals,scope.partnerId)}:{})};
  }
  fail(400,'INVALID_VIEW');
 }
 export function businessCommand(state,actor,input,now){
  const scope=access(state,actor,true),c=parseBusinessCommand(input);
  if(!Number.isSafeInteger(now)||now<0)fail(500,'INVALID_TIME');
- const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral','setPartnerAccess']:['submitDeal','readNotification','setFollowup','setMonthlyGoal'];
+ const roleAllowed=scope.founder?['stageDeal','assignCanonicalLead','upsertService','announce','publishResource','attributeReferral','setPartnerAccess','setWorkspaceProfile','setFounderSettings']:['submitDeal','readNotification','setFollowup','setMonthlyGoal','setWorkspaceProfile'];
  if(!roleAllowed.includes(c.type))fail(403,'OPERATION_FORBIDDEN');
  const fingerprint=createHash('sha256').update(JSON.stringify(c)).digest('hex'),old=own(state.business.operations,c.id);
  if(old){if(old.actorUid!==actor.uid||old.fingerprint!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT');return state}
@@ -225,6 +242,14 @@ export function businessCommand(state,actor,input,now){
   if(!active.has(c.referrerId)||!active.has(c.inviteeId)||!evidence||evidence.status!=='verified'||evidence.referrerId!==c.referrerId||evidence.inviteeId!==c.inviteeId)fail(409,'REFERRAL_NOT_VERIFIED');
   if(own(b.referrals,c.inviteeId))fail(409,'REFERRAL_ALREADY_ATTRIBUTED');
   b.referrals[c.inviteeId]={id:c.inviteeId,referrerId:c.referrerId,inviteeId:c.inviteeId,evidenceId:c.evidenceId,createdAt:now};target=c.inviteeId;
+ }else if(c.type==='setWorkspaceProfile'){
+  b.workspaceProfiles??={};const old=own(b.workspaceProfiles,actor.uid),revision=old?.revision??0;
+  if(!Number.isSafeInteger(revision)||revision>=Number.MAX_SAFE_INTEGER||revision!==c.expectedRevision)fail(409,'PROFILE_REVIEW_CHANGED');
+  b.workspaceProfiles[actor.uid]={revision:revision+1,displayName:c.displayName,theme:c.theme,density:c.density,updatedAt:now};target=actor.uid;
+ }else if(c.type==='setFounderSettings'){
+  const revision=b.workspaceSettings?.revision??0;
+  if(!Number.isSafeInteger(revision)||revision>=Number.MAX_SAFE_INTEGER||revision!==c.expectedRevision)fail(409,'SETTINGS_REVIEW_CHANGED');
+  b.workspaceSettings={revision:revision+1,workspaceName:c.workspaceName,supportEmail:c.supportEmail,idleMinutes:c.idleMinutes,updatedAt:now};target='workspace_settings';
  }else if(c.type==='setPartnerAccess'){
   const rows=Object.entries(next.members||{}).filter(([,m])=>m.partnerId===c.partnerId);
   if(rows.length!==1||own(next.ledgers,c.partnerId)?.partnerId!==c.partnerId)fail(409,'MEMBERSHIP_RECONCILIATION_REQUIRED');

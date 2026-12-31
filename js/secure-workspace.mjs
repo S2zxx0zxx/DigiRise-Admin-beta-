@@ -6,10 +6,11 @@ const admin=[['overview','Founder Command Center','⌂'],['applications','Partne
 const partner=[['overview','Overview','⌂'],['new','New Deal','+'],['deals','Pipeline','▦'],['history','History','≡'],['clients','Clients','◉'],['wallet','Wallet','₹'],['payouts','Payouts','◫'],['rewards','Rewards','☆'],['calculator','Calculator','▥'],['resources','Resources','▧'],['inbox','Inbox','◌'],['profile','Profile','⚙']];
 const label=s=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
 function decimal(x,scale=100){if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('Use a positive decimal with at most two places.');const [a,b='']=x.split('.');const n=BigInt(a)*BigInt(scale)+BigInt(b.padEnd(2,'0'));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Amount too large.');return Number(n)}
-export async function mountWorkspace({auth,requestIdentity,exit,role}){
+export async function mountWorkspace({auth,requestIdentity,exit,role,sessionActions}){
  const root=document.getElementById('secure-workspace');
  if(!auth?.currentUser||!root)return false;
- let overview;
+ let overview,ending=false,disposeSession=()=>{};
+ async function endSession(reason){if(ending)return;ending=true;disposeSession();root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit(reason)}
  async function api(path,{view,cursor,partnerId,leadId,body}={}){
   if(!auth.currentUser)throw Error('Session expired');
   const q=new URLSearchParams();if(view)q.set('view',view);if(cursor)q.set('cursor',cursor);if(partnerId)q.set('partnerId',partnerId);if(leadId)q.set('leadId',leadId);
@@ -18,22 +19,40 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
   const key=path+'?'+q.toString();
   const token=await auth.currentUser.getIdToken();
   const r=await fetch('/api/'+key,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
-  const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Service unavailable'),{status:r.status});
+  const data=await r.json();if(!r.ok){if(sessionActions&&(r.status===401||['PARTNER_FORBIDDEN','AUTH_REQUIRED','ROLE_FORBIDDEN'].includes(data.error)))await endSession(r.status===401?'session-expired':'account-restricted');throw Object.assign(Error(data.error||'Service unavailable'),{status:r.status})}if(ending)throw Error('Session ended');
   return data;
  }
  try{overview=await api('business',{view:'overview'});if(overview.role!==role)return false}catch{return false}
  const items=role==='founder'?admin:partner;
  root.replaceChildren();root.hidden=false;document.getElementById('identity-shell').hidden=true;
  const sidebar=node('nav','v3-sidebar');sidebar.setAttribute('aria-label','Workspace navigation');
- const brand=node('div','v3-brand','DigiRise');brand.append(node('small','',role==='founder'?'Founder workspace':'Partner workspace'));sidebar.append(brand);
+ const brand=node('div','v3-brand',overview.preferences?.settings?.workspaceName||'DigiRise');brand.append(node('small','',role==='founder'?'Founder workspace':'Partner workspace'));sidebar.append(brand);
  const main=node('main','v3-main'),header=node('header','v3-header'),group=node('div','v3-header-group'),content=node('section','v3-content');
  const menu=node('button','v3-mobile-menu','☰');menu.setAttribute('aria-label','Open navigation');menu.onclick=()=>root.classList.toggle('v3-open');
  const current=node('strong','','Workspace'),right=node('div','v3-header-group'),theme=node('button','','Theme'),logout=node('button','','Sign out');
  theme.onclick=()=>{const html=document.documentElement;html.dataset.theme=html.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('digirise-theme',html.dataset.theme)}catch{}};
- logout.onclick=async()=>{root.hidden=true;root.replaceChildren();document.getElementById('identity-shell').hidden=false;await exit()};
+ logout.onclick=()=>endSession();
  group.append(menu,current);right.append(theme,logout);header.append(group,right);main.append(header,content);
  const backdrop=node('button','v3-backdrop');backdrop.setAttribute('aria-label','Close navigation');backdrop.onclick=()=>root.classList.remove('v3-open');
  root.append(backdrop,sidebar,main);let active='overview',seq=0;
+ function applyPreferences(p){
+  if(!p)return;
+  const theme=p.profile?.theme||'system';document.documentElement.dataset.theme=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;
+  root.dataset.density=p.profile?.density==='compact'?'compact':'comfortable';
+  brand.firstChild.textContent=p.settings?.workspaceName||'DigiRise';
+ }
+ applyPreferences(overview.preferences);
+ if(sessionActions){
+  let last=Date.now(),started=last,idle=(overview.preferences?.settings?.idleMinutes||15)*60000;
+  const stop=()=>{if(!root.hidden&&!ending)void endSession('session-expired').catch(()=>{})};
+  const check=()=>{if(root.hidden||ending){disposeSession();return}if(Date.now()-last>=idle||Date.now()-started>=8*3600000)stop()};
+  const activity=()=>{check();if(!ending)last=Date.now()};
+  const events=['pointerdown','keydown','touchstart'];
+  events.forEach(e=>document.addEventListener(e,activity,{passive:true}));document.addEventListener('visibilitychange',check);
+  const timer=setInterval(check,15000);
+  disposeSession=()=>{clearInterval(timer);events.forEach(e=>document.removeEventListener(e,activity));document.removeEventListener('visibilitychange',check)};
+  sessionActions.setIdleLimit=minutes=>{idle=minutes*60000;check()};
+ }
  const nav=new Map();
  for(const [key,title,icon] of items){const b=node('button','v3-nav');b.setAttribute('aria-label',title);b.append(node('span','v3-symbol',icon),node('span','v3-label',title));b.onclick=()=>navigate(key);sidebar.append(b);nav.set(key,b)}
  const collapse=node('button','v3-collapse','‹');collapse.setAttribute('aria-label','Toggle sidebar');collapse.onclick=()=>root.classList.toggle('v3-collapsed');sidebar.append(collapse);
@@ -228,7 +247,7 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
  }
  async function navigate(key){
   active=key;const version=++seq;root.classList.remove('v3-open');for(const [k,b] of [...nav,...dockButtons])b.setAttribute('aria-current',k===key?'page':'false');current.textContent=items.find(i=>i[0]===key)?.[1]||'Workspace';content.replaceChildren();
-  const still=()=>version===seq&&!root.hidden;
+  const still=()=>version===seq&&!root.hidden&&!ending;
   try{
    const title=current.textContent;
    if(key==='overview'||key==='reports'){
@@ -398,7 +417,25 @@ export async function mountWorkspace({auth,requestIdentity,exit,role}){
    }else if(key==='health'){
     await api('business',{view:'overview'});if(!still())return;heading(title,'Current authenticated API connectivity, not historical uptime.');stat([['Business API','Reachable']]);message('Full infrastructure observability is not connected.');
    }else if(key==='profile'){
-    heading(title,'Verified identity and session.');const b=card('Account');b.append(node('p','',auth.currentUser.email||'Verified account'),node('p','','Role: '+role),node('p','','Sign out to end this in-memory session.'));
+    const d=await api('business',{view:'profile'});if(!still())return;applyPreferences(d);
+    heading(title,'Manage your private workspace preferences and account security.');
+    const b=card('Account identity');table(b,['Field','Value'],[['Verified email',auth.currentUser.email||'Verified account'],['Role',label(role)],['Partner ID',overview.partnerId||'Founder'],['Session storage','In memory']]);
+    const prefs=card('Profile and appearance'),pf=node('form','v3-form'),name=field(pf,'Display name'),themePref=field(pf,'Theme preference','select',[['system','System'],['light','Light'],['dark','Dark']]),density=field(pf,'Table density','select',[['comfortable','Comfortable'],['compact','Compact']]);
+    name.value=d.profile.displayName||'';name.maxLength=80;themePref.value=d.profile.theme;density.value=d.profile.density;
+    submit(pf,'Save profile',()=>({type:'setWorkspaceProfile',expectedRevision:d.profile.revision,displayName:name.value,theme:themePref.value,density:density.value}));prefs.append(pf);
+    if(role==='founder'){
+     const settings=card('Workspace settings'),sf=node('form','v3-form'),workspace=field(sf,'Internal workspace name'),support=field(sf,'Authorized internal support email','email'),idle=field(sf,'Idle timeout (minutes)','number');
+     workspace.value=d.settings.workspaceName;workspace.maxLength=60;support.required=false;support.value=d.settings.supportEmail;idle.min='5';idle.max='30';idle.step='1';idle.value=d.settings.idleMinutes;
+     submit(sf,'Save workspace settings',()=>({type:'setFounderSettings',expectedRevision:d.settings.revision,workspaceName:workspace.value,supportEmail:support.value,idleMinutes:Number(idle.value)}));settings.append(sf,node('p','','Internal display and browser idle timeout only. Does not change public branding, payment policies, legal identity or provider credentials.'));
+    }
+    sessionActions?.setIdleLimit?.(d.settings.idleMinutes);
+    const security=card('Account security');security.append(node('p','','Verified identity is managed by Firebase. Founder writes require recent MFA; sign in again when prompted.'));
+    if(sessionActions){
+     security.append(action('Send password reset email',async()=>{if(confirm('Request a reset email to your verified address?')){await sessionActions.resetPassword();alert('Password reset request submitted. Check your verified inbox.')}}));
+     const revoke=node('button','','Sign out all sessions');revoke.type='button';revoke.onclick=async()=>{if(!confirm('Revoke all sessions for your own account, including this one? Recent sign-in is required.'))return;revoke.disabled=true;try{const r=await requestIdentity('',{type:'revokeSelfSessions'});if(r.status!=='sessions_revoked')throw Error('Unverified');await endSession('session-expired')}catch{message('Session revocation not confirmed. Sign in again before retrying.')}finally{revoke.disabled=false}};security.append(revoke);
+    }
+    security.append(node('p','','Lost authenticator access requires verified recovery through authorized support. No MFA bypass.'));
+    if(d.settings.supportEmail)security.append(node('p','','Internal support: '+d.settings.supportEmail));
    }
   }catch(e){if(still()){heading(current.textContent);message(e.status===401?'Session expired. Sign out and sign in again.':'This data service is not available. No placeholder values are displayed.')}}
  }

@@ -11,6 +11,7 @@ export function identityActor(token,founderUid,now){
 export function parseIdentityCommand(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail(400,'INVALID_COMMAND');
  const keys=Object.keys(input).sort().join(',');
+ if(input.type==='revokeSelfSessions'&&keys==='type')return {type:'revokeSelfSessions'};
  if(input.type==='apply'&&keys==='name,type'){
   if(typeof input.name!=='string')fail(400,'INVALID_NAME');
   const name=input.name.trim().replace(/\s+/g,' ');
@@ -44,14 +45,14 @@ export function applyIdentity(state,actor,input,timestamp){
   const previous=own(state.applications,actor.uid);
   if(previous){if(previous.name===c.name)return state;fail(409,'APPLICATION_ALREADY_EXISTS')}
   next.applications[actor.uid]={name:c.name,status:'pending',submittedAt:timestamp};
- }else{
+ }else if(c.type==='review'){
   if(actor.role!=='founder'||actor.recent!==true)fail(403,'RECENT_FOUNDER_AUTH_REQUIRED');
   const a=own(next.applications,c.uid);
   const status=c.decision==='approve'?'approved_pending_provisioning':'rejected';
   if(a?.status===status)return state;
   if(a?.status!=='pending')fail(409,'APPLICATION_NOT_PENDING');
   a.status=status;a.reviewedAt=timestamp;a.reviewedBy=actor.uid;
- }
+ }else fail(400,'INVALID_COMMAND');
  if(Buffer.byteLength(JSON.stringify(next))>500_000)fail(503,'APPLICATION_CAPACITY_REACHED');
  return next;
 }

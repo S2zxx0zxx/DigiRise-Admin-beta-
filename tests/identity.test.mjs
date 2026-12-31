@@ -36,3 +36,13 @@ test('disabled identity and public config only returns allowed fields',async()=>
  const enabled=identityHandler({env:{DR_OS_V3_IDENTITY_ENABLED:'1',DR_FOUNDER_UID:'owner',DR_FIREBASE_PROJECT_ID:'test',DR_OS_V3_STAGING_PROJECT_ID:'test',DR_FIREBASE_WEB_CONFIG_JSON:JSON.stringify({projectId:'test',apiKey:'public',authDomain:'test.firebaseapp.com',appId:'test-app',private_key:'secret'})},getProvider:provider});
  const r=response();await enabled(req,r);assert.equal(r.code,200);assert.equal(r.data.private_key,undefined);assert.equal(called,false);
 });
+
+test('self session revocation uses authenticated UID only, requires recent auth and never mutates applications',async()=>{
+ const env={DR_OS_V3_IDENTITY_ENABLED:'1',DR_FOUNDER_UID:'owner',DR_FIREBASE_PROJECT_ID:'test',DR_OS_V3_STAGING_PROJECT_ID:'test'};
+ let token={uid:'a',role:'partner',email_verified:true,firebase:{sign_in_provider:'password'},auth_time:100},revoked=[];
+ const h=identityHandler({env,now:()=>110000,getProvider:async()=>({verify:async()=>token,revokeSelfSessions:async uid=>revoked.push(uid)})});
+ const req={method:'POST',headers:{authorization:'Bearer fixture.token','content-type':'application/json'},body:{type:'revokeSelfSessions'}};
+ const r=response();await h(req,r);assert.equal(r.code,200);assert.deepEqual(revoked,['a']);
+ token={...token,auth_time:-1000};const old=response();await h(req,old);assert.equal(old.code,403);
+ const bad=response();await h({...req,body:{type:'revokeSelfSessions',uid:'owner'}},bad);assert.equal(bad.code,400);assert.deepEqual(revoked,['a']);
+});

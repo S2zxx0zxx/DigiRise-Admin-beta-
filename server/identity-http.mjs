@@ -33,6 +33,12 @@ export function identityHandler({getProvider,env=process.env,now=Date.now}){
    let token;try{token=await provider.verify(bearer.slice(7))}catch{throw new FinanceError(401,'AUTH_REQUIRED')}
    const actor=identityActor(token,env.DR_FOUNDER_UID,now());
    if(req.method==='GET')return reply(200,req.query?.view==='applications'?await provider.queue(actor):await provider.status(actor));
+   if(input.type==='revokeSelfSessions'){
+    const age=now()/1000-token.auth_time;
+    if(!Number.isFinite(age)||age< -30||age>300)throw new FinanceError(403,'RECENT_AUTH_REQUIRED');
+    if(typeof provider.revokeSelfSessions!=='function')throw new FinanceError(503,'SESSION_REVOCATION_UNAVAILABLE');
+    await provider.revokeSelfSessions(actor.uid);return reply(200,{status:'sessions_revoked'});
+   }
    return reply(200,await provider.mutate(actor,input,now()));
   }catch(error){return reply(error instanceof FinanceError?error.status:503,{error:error instanceof FinanceError?error.code:'IDENTITY_UNAVAILABLE'})}
  };
